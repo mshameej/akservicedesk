@@ -1,0 +1,14 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Automation runs</h1><p class="muted">Every runbook execution with its log. Mode: <span class="tag <%= mode === 'live' ? 'tag-crit' : 'tag-auto' %>"><%= mode %></span><%= mode === 'live' ? '' : ' (no changes are made in Microsoft 365)' %></p></div>
+  <% if (user.role === 'admin') { %><a class="btn" href="/admin/automation">Automation settings</a><% } %></div>
+<div class="card">
+  <% if (!rows.length) { %><div class="empty"><%- h.icon('bolt', 'empty-icon') %>No runs yet. Runbooks start from catalog requests or from the Automation panel on a ticket.</div><% } else { %>
+  <div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Runbook</th><th>Ticket</th><th>Status</th><th>Mode</th><th>Requested by</th><th>When</th></tr></thead><tbody>
+  <% for (const r of rows) { %><tr><td class="small">#<%= r.id %></td>
+    <td><details><summary><strong><%= r.rb ? r.rb.name : r.runbook %></strong></summary><% if (r.output) { %><pre class="log"><%= r.output %></pre><% } %></details></td>
+    <td class="small"><% if (r.ticket_id) { %><a href="/agent/tickets/<%= r.ticket_id %>"><%= r.number %></a><% } else { %>—<% } %></td>
+    <td><span class="tag <%= r.status === 'succeeded' ? 'tag-good' : r.status === 'failed' || r.status === 'rejected' ? 'tag-crit' : r.status === 'awaiting_approval' ? 'tag-appr' : 'tag-auto' %>"><%= r.status.replace('_', ' ') %></span></td>
+    <td class="small"><%= r.mode %></td><td class="small"><%= r.requested_by_name || 'Catalog' %><%= r.approved_by_name ? ' · approved by ' + r.approved_by_name : '' %></td><td class="small nowrap"><%= h.timeAgo(r.created_at) %></td></tr><% } %>
+  </tbody></table></div><% } %>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

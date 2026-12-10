@@ -120,6 +120,22 @@ export async function completeLogin({ code, state, cookieState }) {
     claims.oid, name, emailTaken ? user.email : email, department, phone, location, user.id);
   }
 
+  // Manager from the directory (used for catalog approvals). Best effort: needs only User.Read.
+  if (tokens.access_token) {
+    try {
+      const r = await fetch(`${e.graph}/v1.0/me/manager?$select=displayName,mail,userPrincipalName`, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
+      if (r.ok) {
+        const m = await r.json();
+        const memail = String(m.mail || m.userPrincipalName || '').toLowerCase();
+        if (memail.includes('@') && memail !== email) {
+          let mgr = one('SELECT id FROM users WHERE email = ?', memail);
+          if (!mgr && e.autoProvision) mgr = { id: Number(run('INSERT INTO users (name, email, role, created_at) VALUES (?,?,?,?)', m.displayName || memail, memail, 'requester', now()).lastInsertRowid) };
+          if (mgr) run('UPDATE users SET manager_id = ? WHERE id = ?', mgr.id, user.id);
+        }
+      }
+    } catch { /* manager is optional */ }
+  }
+
   // Optional: roles follow Entra app roles (assigned in Enterprise applications > Users and groups).
   if (e.syncRoles) {
     const roles = Array.isArray(claims.roles) ? claims.roles : [];

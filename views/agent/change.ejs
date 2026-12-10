@@ -1,0 +1,44 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<% const act = (action, label, cls = '') => `<form method="post" action="/agent/changes/${c.id}/action" class="inline-form"><input type="hidden" name="action" value="${action}"><button class="btn btn-sm ${cls}" type="submit">${label}</button></form>`; %>
+<div class="page-head"><div><div class="muted small"><a href="/agent/changes">Changes</a> / <%= c.number %></div><h1><%= c.title %></h1>
+  <div><span class="tag"><%= c.status %></span> <span class="tag"><%= c.change_type %></span> <span class="tag <%= c.risk === 'High' ? 'tag-crit' : c.risk === 'Medium' ? 'tag-appr' : '' %>"><%= c.risk %> risk</span>
+    <span class="small muted">Owner <%= c.owner_name || '—' %></span></div></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap">
+    <% if (['Draft','Rejected'].includes(c.status)) { %><a class="btn btn-sm" href="/agent/changes/<%= c.id %>/edit">Edit</a><%- act('submit', c.change_type === 'Standard' ? 'Approve (standard)' : 'Submit to CAB', 'btn-primary') %><% } %>
+    <% if (c.status === 'Approved') { %><%- act('schedule', 'Mark scheduled', 'btn-primary') %><% } %>
+    <% if (c.status === 'Scheduled') { %><%- act('start', 'Start implementation', 'btn-primary') %><% } %>
+    <% if (['Draft','Rejected','Approved','Scheduled','Awaiting CAB'].includes(c.status)) { %><%- act('cancel', 'Cancel', 'btn-danger') %><% } %>
+  </div>
+</div>
+<% if (flash) { %><div class="alert alert-info"><%= flash %></div><% } %>
+<% if (conflicts.length) { %><div class="alert alert-error"><strong>Schedule conflict:</strong> overlaps <% for (const x of conflicts) { %><a href="/agent/changes/<%= x.id %>">#<%= x.id %> <%= x.title %></a> (<%= x.status %>) <% } %></div><% } %>
+<div class="ticket-layout">
+  <div>
+    <div class="card">
+      <dl class="form-data">
+        <dt>Planned</dt><dd><%= c.planned_start ? h.fmtDate(c.planned_start) : 'Not set' %><%= c.planned_end ? ' → ' + h.fmtDate(c.planned_end) : '' %></dd>
+        <% if (problem) { %><dt>Problem</dt><dd><a href="/agent/problems/<%= problem.id %>"><%= problem.number %> <%= problem.title %></a></dd><% } %>
+        <% if (c.impact) { %><dt>Impact</dt><dd><%= c.impact %></dd><% } %>
+        <% if (c.outcome) { %><dt>Outcome</dt><dd><%= c.outcome %></dd><% } %>
+      </dl>
+      <% if (c.description) { %><h3>Description</h3><div class="msg-body"><%- h.nl2br(c.description) %></div><% } %>
+      <% for (const [k, l] of [['implementation_plan','Implementation plan'],['backout_plan','Back-out plan'],['test_plan','Test plan']]) { if (c[k]) { %><h3><%= l %></h3><div class="msg-body"><%- h.nl2br(c[k]) %></div><% } } %>
+    </div>
+    <% if (c.status === 'In Progress' || c.status === 'Implemented' || c.status === 'Failed') { %>
+    <form class="card" method="post" action="/agent/changes/<%= c.id %>/action">
+      <h2>Record the outcome</h2>
+      <div class="field"><textarea name="outcome" placeholder="What was done, test results, anything left over"><%= c.outcome || '' %></textarea></div>
+      <% if (c.status === 'In Progress') { %><button class="btn btn-primary" name="action" value="implemented">Implemented successfully</button> <button class="btn btn-danger" name="action" value="failed">Failed / backed out</button><% } else { %><button class="btn btn-primary" name="action" value="close">Close change</button><% } %>
+    </form><% } %>
+  </div>
+  <aside>
+    <div class="card"><h2>CAB approval</h2>
+      <% if (!approvals.length) { %><p class="small muted"><%= c.change_type === 'Standard' ? 'Standard changes do not need CAB approval.' : 'Not submitted yet.' %> CAB members: <%= cab.map((m) => m.name).join(', ') || 'none set up (Admin › Users)' %>.</p>
+      <% } else { %><ul class="steps"><% for (const s of approvals) { %><li><span class="dot <%= s.status %>"><%= s.rule === 'all' ? 'A' : '1' %></span><span><strong><%= s.approver_name %></strong> · <%= s.status %><% if (s.comment) { %><div class="small muted"><%= s.comment %></div><% } %>
+        <% if (s.approver_id === user.id && s.status === 'pending') { %><div><a class="small" href="/approvals/<%= s.token %>">Decide now</a></div><% } %></span></li><% } %></ul><% } %>
+    </div>
+    <% if (tickets.length) { %><div class="card"><h2>Related tickets</h2><ul class="list-plain small"><% for (const t of tickets) { %><li><a href="/agent/tickets/<%= t.id %>"><%= t.number %></a> <%= t.subject %></li><% } %></ul></div><% } %>
+    <div class="card"><h2>History</h2><ul class="timeline"><% for (const a of activity) { %><li><strong><%= a.actor_name || 'System' %></strong> <%= a.action %><%= a.detail ? ': ' + a.detail : '' %><div class="muted"><%= h.fmtDate(a.created_at) %></div></li><% } %></ul></div>
+  </aside>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

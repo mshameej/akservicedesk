@@ -229,3 +229,62 @@ export function toCsv(rows) {
   };
   return [cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\n');
 }
+
+// ------------------------------------------------------------ digital operations KPIs
+// The eight outcome measures from the transformation proposal, with editable targets.
+export const KPI_DEFS = [
+  { key: 'selfResolution', label: 'Self-resolution rate', unit: '%', target: 30, better: 'higher', help: 'Assistant conversations that ended without a ticket, plus requests fulfilled by automation' },
+  { key: 'automatedFulfilment', label: 'Automated fulfilment', unit: '%', target: 25, better: 'higher', help: 'Service requests completed end to end by a runbook' },
+  { key: 'responseSla', label: 'First response within SLA', unit: '%', target: 95, better: 'higher', help: 'Business-hours response target met' },
+  { key: 'resolutionSla', label: 'Resolution within SLA', unit: '%', target: 90, better: 'higher', help: 'Business-hours resolution target met' },
+  { key: 'mttrHours', label: 'Mean time to resolve', unit: 'h', target: null, better: 'lower', help: 'Hours from creation to resolution; target is 30% below the baseline' },
+  { key: 'csat', label: 'Customer satisfaction', unit: '/5', target: 4.3, better: 'higher', help: 'Average 1–5 rating' },
+  { key: 'digitalShare', label: 'Digital channel share', unit: '%', target: 70, better: 'higher', help: 'Contacts through Teams, WhatsApp, the portal, the app or chat' },
+  { key: 'triageAccuracy', label: 'Triage accuracy', unit: '%', target: 90, better: 'higher', help: 'AI category, team and priority kept by agents' },
+];
+const DIGITAL = ['portal', 'chat', 'teams', 'whatsapp', 'mobile', 'catalog'];
+
+export function digitalKpis(q = {}) {
+  const range = parseRange(q);
+  const { fromIso, toIso } = range;
+  const base = kpis(range);
+  const convs = one(`SELECT COUNT(*) n FROM (SELECT DISTINCT user_id, substr(created_at,1,10) d, channel FROM chat_log
+    WHERE role = 'user' AND created_at BETWEEN ? AND ?)`, fromIso, toIso).n;
+  const convsWithTicket = one(`SELECT COUNT(*) n FROM (SELECT DISTINCT user_id, substr(created_at,1,10) d, channel FROM chat_log
+    WHERE role = 'system' AND ticket_id IS NOT NULL AND created_at BETWEEN ? AND ?)`, fromIso, toIso).n;
+  const automatedResolved = one(`SELECT COUNT(*) n FROM tickets WHERE automated = 1 AND resolved_at BETWEEN ? AND ?`, fromIso, toIso).n;
+  const contacts = convs + one('SELECT COUNT(*) n FROM tickets WHERE created_at BETWEEN ? AND ? AND source NOT IN (\'monitor\',\'import\')', fromIso, toIso).n;
+  const selfResolved = Math.max(0, convs - convsWithTicket) + automatedResolved;
+  const sr = one(`SELECT COUNT(*) n, SUM(automated = 1) auto FROM tickets WHERE type = 'Service Request' AND created_at BETWEEN ? AND ?`, fromIso, toIso);
+  const bySource = all(`SELECT source label, COUNT(*) n FROM tickets WHERE created_at BETWEEN ? AND ? AND source NOT IN ('monitor','import')
+    GROUP BY source ORDER BY n DESC`, fromIso, toIso);
+  const totalSrc = bySource.reduce((a, r) => a + r.n, 0);
+  const digital = bySource.filter((r) => DIGITAL.includes(r.label)).reduce((a, r) => a + r.n, 0);
+  const tri = one(`SELECT COUNT(*) n, SUM(triage_accepted = 1) ok FROM tickets WHERE triage_accepted IS NOT NULL AND created_at BETWEEN ? AND ?`, fromIso, toIso);
+  const runs = one(`SELECT COUNT(*) n, SUM(status = 'succeeded') ok, SUM(status = 'failed') failed, SUM(status = 'simulated') simulated
+    FROM runs WHERE created_at BETWEEN ? AND ?`, fromIso, toIso);
+  const appr = one(`SELECT COUNT(*) n, AVG((julianday(decided_at) - julianday(created_at)) * 24) hours, SUM(status = 'approved') approved
+    FROM approvals WHERE decided_at BETWEEN ? AND ?`, fromIso, toIso);
+  const channels = all(`SELECT channel label, COUNT(DISTINCT user_id || substr(created_at,1,10)) n FROM chat_log
+    WHERE role = 'user' AND created_at BETWEEN ? AND ? GROUP BY channel`, fromIso, toIso);
+  return {
+    range: { from: range.from, to: range.to },
+    values: {
+      selfResolution: pct(selfResolved, contacts),
+      automatedFulfilment: pct(sr.auto || 0, sr.n),
+      responseSla: base.responseSla,
+      resolutionSla: base.resolutionSla,
+      mttrHours: base.avgResolutionHours,
+      csat: base.csatAvg,
+      digitalShare: pct(digital, totalSrc),
+      triageAccuracy: pct(tri.ok || 0, tri.n),
+    },
+    detail: {
+      conversations: convs, conversationsWithTicket: convsWithTicket, automatedResolved, serviceRequests: sr.n,
+      bySource, assistantChannels: channels, triaged: tri.n, runs: { total: runs.n, succeeded: runs.ok || 0, failed: runs.failed || 0, simulated: runs.simulated || 0 },
+      approvals: { decided: appr.n, approved: appr.approved || 0, avgHours: round1(appr.hours) },
+      pendingApprovals: one("SELECT COUNT(*) n FROM approvals WHERE status = 'pending'").n,
+      majorIncidents: one("SELECT COUNT(*) n FROM tickets WHERE major_incident = 1 AND status IN ('New','Open','In Progress','Pending')").n,
+    },
+  };
+}

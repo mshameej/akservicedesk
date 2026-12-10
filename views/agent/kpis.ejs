@@ -1,0 +1,47 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<%
+const fmt = (v, d) => v == null ? '—' : (d.unit === '%' ? v + '%' : d.unit === 'h' ? v + ' h' : v + d.unit);
+const met = (v, t, d) => v == null || t == null || t === '' ? null : d.better === 'lower' ? Number(v) <= Number(t) : Number(v) >= Number(t);
+const share = (v, t, d) => { if (v == null || !t) return 0; const r = d.better === 'lower' ? Number(t) / Math.max(Number(v), 0.01) : Number(v) / Number(t); return Math.max(4, Math.min(100, Math.round(r * 100))); };
+%>
+<div class="page-head"><div><h1>Digital operations KPIs</h1><p class="muted">Programme targets from the digital IT operations proposal, measured live · <%= data.range.from %> to <%= data.range.to %></p></div>
+  <div class="tabs" style="margin:0"><% for (const d of [7, 30, 90, 365]) { %><a href="/agent/kpis?days=<%= d %>" class="<%= days === d ? 'active' : '' %>"><%= d === 365 ? '12 months' : d + ' days' %></a><% } %></div></div>
+<% if (flash) { %><div class="alert alert-ok"><%= flash %></div><% } %>
+<div class="kpis">
+<% for (const d of defs) { const v = data.values[d.key]; const t = targets[d.key]; const ok = met(v, t, d); %>
+  <div class="kpi" title="<%= d.help %>">
+    <div class="label"><%= d.label %></div>
+    <div class="value"><%= fmt(v, d) %></div>
+    <div class="kpi-target"><% if (t == null || t === '') { %>Set a baseline to get a target<% } else { %>Target <%= d.better === 'lower' ? '≤' : '≥' %> <%= fmt(t, d) %> · <span class="<%= ok ? 'status-ok' : ok === false ? 'status-off' : '' %>"><%= ok ? '✓ on target' : ok === false ? 'below target' : 'no data yet' %></span><% } %></div>
+    <div class="meter"><div style="width:<%= share(v, t, d) %>%;background:<%= ok ? 'var(--good)' : 'var(--accent)' %>"></div></div>
+  </div>
+<% } %>
+</div>
+<div class="cols">
+  <div class="card">
+    <h2>How the numbers are built</h2>
+    <dl class="form-data">
+      <dt>Assistant conversations</dt><dd><%= data.detail.conversations %> (<%= data.detail.conversationsWithTicket %> ended in a ticket)</dd>
+      <dt>Resolved by automation</dt><dd><%= data.detail.automatedResolved %></dd>
+      <dt>Service requests</dt><dd><%= data.detail.serviceRequests %></dd>
+      <dt>Automation runs</dt><dd><%= data.detail.runs.total %>: <%= data.detail.runs.succeeded %> succeeded, <%= data.detail.runs.simulated %> dry-run, <%= data.detail.runs.failed %> failed</dd>
+      <dt>Approvals</dt><dd><%= data.detail.approvals.decided %> decided (<%= data.detail.approvals.approved %> approved)<%= data.detail.approvals.avgHours != null ? ', ' + data.detail.approvals.avgHours + ' h on average' : '' %> · <%= data.detail.pendingApprovals %> waiting</dd>
+      <dt>Tickets triaged</dt><dd><%= data.detail.triaged %></dd>
+      <dt>Major incidents open</dt><dd><%= data.detail.majorIncidents %></dd>
+    </dl>
+    <h3 style="margin-top:18px">Contacts by channel</h3>
+    <ul class="list-plain small"><% for (const s of data.detail.bySource) { %><li><%= s.label %>: <strong><%= s.n %></strong></li><% } %></ul>
+  </div>
+  <% if (user.role === 'admin') { %>
+  <form class="card" method="post" action="/agent/kpis">
+    <h2>Targets and baselines</h2>
+    <p class="small muted">Record the ServiceDesk Plus baseline before go-live. MTTR's target is 30% below its baseline.</p>
+    <div class="table-wrap"><table class="table"><thead><tr><th>KPI</th><th>Target</th><th>Baseline</th></tr></thead><tbody>
+    <% for (const d of defs) { %><tr><td class="small"><%= d.label %> <span class="muted">(<%= d.unit %>)</span></td>
+      <td><input name="target_<%= d.key %>" value="<%= d.key === 'mttrHours' ? '' : (targets[d.key] ?? '') %>" style="width:80px" <%- d.key === 'mttrHours' ? 'disabled placeholder="auto"' : '' %> inputmode="decimal"></td>
+      <td><input name="baseline_<%= d.key %>" value="<%= baseline[d.key] ?? '' %>" style="width:80px" inputmode="decimal"></td></tr><% } %>
+    </tbody></table></div>
+    <button class="btn btn-primary" type="submit">Save</button>
+  </form><% } %>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

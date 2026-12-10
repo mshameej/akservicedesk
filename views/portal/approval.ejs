@@ -1,0 +1,45 @@
+<%- include('../partials/head', { area: 'portal' }) %>
+<div class="page-head"><div><div class="muted small"><a href="/approvals">Approvals</a></div><h1><%= d.label %></h1></div>
+  <span class="tag <%= a.status === 'approved' ? 'tag-good' : a.status === 'rejected' ? 'tag-crit' : 'tag-appr' %>"><%= a.status %></span></div>
+<% if (query.error === 'reason') { %><div class="alert alert-error">Please give a reason when you reject, so the requester knows what to do next.</div><% } %>
+<div class="cols">
+  <div>
+    <div class="card">
+      <% if (d.ticket) { const t = d.ticket; %>
+        <div class="card-head"><h2><%= item ? item.name : t.type %></h2><span class="badge pr-<%= h.slug(t.priority) %>"><%= t.priority %></span></div>
+        <dl class="form-data">
+          <dt>Requested by</dt><dd><%= t.requester_name %> <span class="muted small"><%= t.requester_email %></span></dd>
+          <dt>Reference</dt><dd><%= t.number %></dd>
+          <% if (formData) { for (const [k, v] of Object.entries(formData)) { %><dt><%= k %></dt><dd><%= v %></dd><% } } %>
+        </dl>
+        <% if (t.description) { %><div class="msg-body" style="margin-top:14px"><%- h.nl2br(t.description) %></div><% } %>
+        <% if (item && item.runbook) { %><p class="small muted" style="margin-top:14px"><%- h.icon('bolt') %> Approving starts the automated action straight away.</p><% } %>
+      <% } else if (d.change) { const c = d.change; %>
+        <div class="card-head"><h2>Change for CAB review</h2><span class="tag"><%= c.change_type %> · <%= c.risk %> risk</span></div>
+        <p>Planned start: <strong><%= c.planned_start ? h.fmtDate(c.planned_start) : 'not set' %></strong></p>
+        <p><a href="/agent/changes/<%= c.id %>">Open the full change record <%- h.icon('arrowRight') %></a></p>
+      <% } else if (run) { %>
+        <div class="card-head"><h2>Privileged automation: <%= runbook ? runbook.name : run.runbook %></h2><span class="tag tag-auto"><%= run.mode %></span></div>
+        <p><%= runbook ? runbook.description : '' %></p>
+        <dl class="form-data"><% for (const [k, v] of Object.entries(JSON.parse(run.params || '{}'))) { if (k.startsWith('_')) continue; %><dt><%= k %></dt><dd><%= v %></dd><% } %></dl>
+        <% if (run.ticket_id) { %><p><a href="/agent/tickets/<%= run.ticket_id %>">Open the ticket <%- h.icon('arrowRight') %></a></p><% } %>
+      <% } %>
+    </div>
+    <% if (mine && a.status === 'pending') { %>
+    <form class="card" method="post" action="/approvals/<%= a.token %>">
+      <h2>Your decision</h2>
+      <div class="field"><label for="comment">Comment <span class="muted">(required to reject)</span></label><textarea id="comment" name="comment" style="min-height:70px"></textarea></div>
+      <button class="btn btn-primary" name="decision" value="approved" type="submit"><%- h.icon('check') %> Approve</button>
+      <button class="btn btn-danger" name="decision" value="rejected" type="submit">Reject</button>
+    </form>
+    <% } else if (a.status === 'waiting') { %><div class="alert alert-info">This step opens once the earlier approvers have decided.</div><% } %>
+  </div>
+  <aside class="card">
+    <h2>Approval chain</h2>
+    <ul class="steps"><% for (const s of chain) { %>
+      <li><span class="dot <%= s.status %>"><%= s.step %></span><span><strong><%= s.approver_name %></strong> · <%= s.status %>
+        <% if (s.decided_at) { %><div class="small muted"><%= h.fmtDate(s.decided_at) %> via <%= s.decided_via %><%= s.comment ? ': ' + s.comment : '' %></div><% } %></span></li>
+    <% } %></ul>
+  </aside>
+</div>
+<%- include('../partials/foot', { area: 'portal' }) %>

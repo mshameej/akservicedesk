@@ -1,0 +1,13 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Service catalog</h1><p class="muted">What employees can request, the form they fill in, who approves, and whether a runbook fulfils it.</p></div>
+  <a class="btn btn-primary" href="/admin/catalog/new"><%- h.icon('plus') %> New item</a></div>
+<% if (flash) { %><div class="alert alert-ok"><%= flash %></div><% } %>
+<div class="card"><div class="table-wrap"><table class="table">
+  <thead><tr><th>Item</th><th>Form</th><th>Approval</th><th>Fulfilment</th><th>Status</th></tr></thead><tbody>
+  <% for (const i of items) { %><tr id="item-<%= i.id %>"><td><a href="/admin/catalog/<%= i.id %>"><strong><%= i.name %></strong></a><div class="small muted"><%= i.category || 'No category' %> · <%= i.team || 'default routing' %></div></td>
+    <td class="small"><%= i.fields.length %> field<%= i.fields.length === 1 ? '' : 's' %></td>
+    <td class="small"><%= APPROVAL_RULES[i.approval] %><%= i.approver_name ? ' (' + i.approver_name + ')' : '' %></td>
+    <td class="small"><% if (i.runbook) { %><span class="tag tag-auto"><%- h.icon('bolt') %> <%= i.runbook %></span><% } else { %>Manual<% } %></td>
+    <td><span class="pill <%= i.active ? 'pill-open' : 'pill-closed' %>"><%= i.active ? 'Live' : 'Hidden' %></span></td></tr><% } %>
+  </tbody></table></div></div>
+<%- include('../partials/foot', { area: 'agent' }) %>

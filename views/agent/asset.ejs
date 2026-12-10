@@ -1,0 +1,14 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><div class="muted small"><a href="/agent/assets">Assets</a></div><h1><%= a.name %></h1>
+  <div><span class="tag"><%= a.status %></span> <span class="tag"><%= a.asset_type %></span><% if (a.compliance) { %> <span class="tag <%= a.compliance === 'compliant' ? 'tag-good' : a.compliance === 'noncompliant' ? 'tag-crit' : '' %>"><%= a.compliance %></span><% } %> <span class="small muted">Source: <%= a.source %></span></div></div>
+  <a class="btn" href="/agent/assets/<%= a.id %>/edit">Edit</a></div>
+<div class="ticket-layout">
+  <div class="card"><dl class="form-data">
+    <% for (const [l, v] of [['Asset tag', a.asset_tag], ['Manufacturer', a.manufacturer], ['Model', a.model], ['Serial', a.serial], ['OS', [a.os, a.os_version].filter(Boolean).join(' ')], ['User', a.user_name ? a.user_name + ' (' + a.user_email + ')' : null], ['Location', a.location], ['Purchased', a.purchase_date], ['Warranty end', a.warranty_end], ['Last seen', a.last_seen ? h.fmtDate(a.last_seen) : null], ['Intune ID', a.intune_id]]) { if (v) { %><dt><%= l %></dt><dd><%= v %></dd><% } } %>
+  </dl><% if (a.notes) { %><h3>Notes</h3><div class="msg-body"><%- h.nl2br(a.notes) %></div><% } %></div>
+  <aside>
+    <div class="card"><h2>Tickets</h2><% if (!tickets.length) { %><p class="small muted">No tickets reference this device.</p><% } else { %><ul class="list-plain small"><% for (const t of tickets) { %><li><a href="/agent/tickets/<%= t.id %>"><%= t.number %></a> <%= t.subject %> <span class="badge st-<%= h.slug(t.status) %>"><%= t.status %></span></li><% } %></ul><% } %></div>
+    <div class="card"><h2>History</h2><ul class="timeline"><% for (const x of activity) { %><li><strong><%= x.actor_name || 'System' %></strong> <%= x.action %><%= x.detail ? ': ' + x.detail : '' %><div class="muted"><%= h.fmtDate(x.created_at) %></div></li><% } %></ul></div>
+  </aside>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

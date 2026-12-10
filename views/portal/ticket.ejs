@@ -6,6 +6,13 @@
 </div>
 <div class="ticket-layout">
   <div>
+    <% if (formData && Object.keys(formData).length) { %><div class="card"><h2>Request details</h2><dl class="form-data"><% for (const [k, v] of Object.entries(formData)) { %><dt><%= k %></dt><dd><%= v %></dd><% } %></dl></div><% } %>
+    <% for (const r of runs.filter((x) => x.has_secret)) { %>
+    <% if (mine) { %><form class="card" method="post" action="/portal/tickets/<%= t.id %>/reveal/<%= r.id %>">
+      <h2><%- h.icon('key') %> <%= r.name %>: one-time value ready</h2>
+      <p class="muted">Reveal it once on this screen. It expires <%= h.fmtDate(r.secret_expires) %>.</p>
+      <button class="btn btn-primary" type="submit">Reveal now</button></form><% } %>
+    <% } %>
     <div class="thread">
       <div class="msg">
         <div class="msg-head"><span><span class="avatar"><%= t.requester_name[0] %></span><strong><%= t.requester_name %></strong> opened this request</span><span class="muted"><%= h.fmtDate(t.created_at) %></span></div>
@@ -54,6 +61,10 @@
       <% if (t.resolution_due && !t.resolved_at) { %><dt>Target resolution</dt><dd><%= h.fmtDate(t.resolution_due) %></dd><% } %>
       <% if (t.resolved_at) { %><dt>Resolved</dt><dd><%= h.fmtDate(t.resolved_at) %></dd><% } %>
     </dl>
+    <% if (approvals.length) { %><h2 style="margin-top:18px">Approval</h2>
+    <ul class="steps"><% for (const s of approvals) { %><li><span class="dot <%= s.status %>"><%= s.step %></span><span><%= s.approver_name %> · <%= s.status === 'waiting' ? 'next' : s.status %><% if (s.comment) { %><div class="small muted"><%= s.comment %></div><% } %></span></li><% } %></ul><% } %>
+    <% if (runs.length) { %><h2 style="margin-top:18px">Automation</h2>
+    <ul class="steps"><% for (const r of runs) { %><li><span class="dot <%= ['succeeded','simulated'].includes(r.status) ? 'approved' : r.status === 'failed' || r.status === 'rejected' ? 'rejected' : 'pending' %>"><%- h.icon('bolt') %></span><span><%= r.name %> · <%= r.status.replace('_', ' ') %></span></li><% } %></ul><% } %>
     <% if (!['Resolved','Closed'].includes(t.status)) { %>
     <form method="post" action="/portal/tickets/<%= t.id %>/close" style="margin-top:16px"><button class="btn btn-sm btn-block" type="submit">✓ My issue is solved – close request</button></form>
     <% } %>

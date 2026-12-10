@@ -4,11 +4,20 @@
 // Without one it falls back to a rule-based assistant so the widget always works.
 import Anthropic from '@anthropic-ai/sdk';
 import { config } from './config.js';
-import { run, now, all } from './db.js';
-import { searchKb } from './kb.js';
+import { run, now, all, one } from './db.js';
+import { searchKb, tokenize } from './kb.js';
+import { listItems, getItem, readAnswers, submitRequest, APPROVAL_RULES } from './catalog.js';
+
+// A message matches a known incident when it shares two words with its title, or all of a short title.
+const matchesIncident = (subject, text) => {
+  const A = new Set(tokenize(subject)); const B = new Set(tokenize(text));
+  let n = 0; for (const w of A) if (B.has(w)) n++;
+  return n >= 2 || (n >= 1 && n === A.size);
+};
 import {
   createTicket, getTicket, listTickets, addComment, parseTicketNumber, PRIORITIES, TYPES,
 } from './tickets.js';
+
 
 const hasCredential = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 export const aiEnabled = config.ai.enabled === 'true' || (config.ai.enabled === 'auto' && hasCredential);
@@ -21,19 +30,40 @@ const IDLE_MS = 60 * 60 * 1000;
 // In-memory conversation state per user. Full content blocks are kept (not just text)
 // so tool calls and thinking blocks are replayed unchanged on the next request.
 const conversations = new Map();
+// Each channel keeps its own conversation; tickets and the knowledge base are shared.
+const CHANNEL_SOURCE = { web: 'chat', teams: 'teams', whatsapp: 'whatsapp', mobile: 'mobile' };
 
-function getConversation(userId) {
-  const c = conversations.get(userId);
+function getConversation(userId, channel = 'web') {
+  const key = `${channel}:${userId}`;
+  const c = conversations.get(key);
   if (c && Date.now() - c.updated < IDLE_MS && c.turns < MAX_TURNS) return c;
-  const fresh = { messages: [], turns: 0, updated: Date.now(), state: null };
-  conversations.set(userId, fresh);
+  const fresh = { messages: [], turns: 0, updated: Date.now(), state: null, channel };
+  conversations.set(key, fresh);
   return fresh;
 }
 
-export function resetConversation(userId) { conversations.delete(userId); }
+export function resetConversation(userId, channel = 'web') { conversations.delete(`${channel}:${userId}`); }
 
-const logChat = (userId, role, text, ticketId = null) => run(
-  'INSERT INTO chat_log (user_id, role, text, ticket_id, created_at) VALUES (?,?,?,?,?)', userId, role, text, ticketId, now());
+const logChat = (userId, role, text, ticketId = null, channel = 'web') => run(
+  'INSERT INTO chat_log (user_id, role, text, ticket_id, created_at, channel) VALUES (?,?,?,?,?,?)', userId, role, text, ticketId, now(), channel);
+
+const abs = (url) => (url.startsWith('/') ? `${config.baseUrl}${url}` : url);
+
+/** Converts the assistant's markdown for Teams ('markdown') or WhatsApp ('whatsapp'): absolute links, channel formatting. */
+export function toExternalText(md, format = 'markdown') {
+  let s = String(md || '').replace(/\]\((\/[^)\s]*)\)/g, (_, u) => `](${abs(u)})`);
+  if (format === 'whatsapp') {
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1: $2')
+      .replace(/\*\*([^*]+)\*\*/g, '*$1*')
+      .replace(/^#{1,6}\s+(.*)$/gm, '*$1*')
+      .replace(/`([^`]+)`/g, '$1');
+  }
+  return s;
+}
+
+// Active major incidents, so the assistant can tell employees about a known outage before they report it.
+export const activeIncidents = () => all(`SELECT id, subject, created_at FROM tickets WHERE major_incident = 1
+  AND status IN ('New','Open','In Progress','Pending') ORDER BY created_at DESC LIMIT 5`);
 
 const categoryNames = () => all('SELECT name FROM categories ORDER BY name').map((c) => c.name);
 const categoryId = (name) => all('SELECT id, name FROM categories')
@@ -83,6 +113,27 @@ function buildTools() {
       input_schema: { type: 'object', additionalProperties: false, properties: {}, required: [] },
     },
     {
+      name: 'list_service_catalog',
+      description: 'List what employees can request from IT (software, access, licences, password and MFA resets, equipment, new starters, leavers), with each item\'s form fields and whether it needs approval. Use this when the user wants something rather than reporting a fault.',
+      strict: true,
+      input_schema: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+    },
+    {
+      name: 'request_catalog_item',
+      description: 'Submit a service catalog request for the signed-in user. Collect every required field first and confirm with the user. Approvals and automatic fulfilment follow the item\'s rules.',
+      strict: true,
+      input_schema: {
+        type: 'object', additionalProperties: false, required: ['item_id', 'answers'],
+        properties: {
+          item_id: { type: 'integer' },
+          answers: {
+            type: 'array', description: 'One entry per form field: the field key from list_service_catalog and the answer',
+            items: { type: 'object', additionalProperties: false, required: ['field', 'value'], properties: { field: { type: 'string' }, value: { type: 'string' } } },
+          },
+        },
+      },
+    },
+    {
       name: 'add_comment_to_ticket',
       description: "Add the user's update or extra information to one of their existing tickets.",
       strict: true,
@@ -94,7 +145,8 @@ function buildTools() {
   ];
 }
 
-function runTool(name, input, user, actions) {
+function runTool(name, input, user, actions, channel = 'web') {
+  const link = (u) => (channel === 'web' ? u : abs(u));
   const ownTicket = (num) => {
     const id = parseTicketNumber(num);
     const t = id ? getTicket(id) : null;
@@ -106,17 +158,17 @@ function runTool(name, input, user, actions) {
       const hits = searchKb(input.query, { limit: 3 });
       if (!hits.length) return 'No matching knowledge base articles found.';
       for (const h of hits) actions.push({ type: 'article', id: h.id, title: h.title, url: `/portal/kb/${h.id}` });
-      return JSON.stringify(hits.map((h) => ({ title: h.title, url: `/portal/kb/${h.id}`, content: h.body.slice(0, 3000) })));
+      return JSON.stringify(hits.map((h) => ({ title: h.title, url: link(`/portal/kb/${h.id}`), content: h.body.slice(0, 3000) })));
     }
     case 'create_ticket': {
       const t = createTicket({
         subject: input.subject, description: `${input.description}\n\n(Raised via virtual agent chat)`,
         priority: input.priority, type: input.type, categoryId: categoryId(input.category),
-        requesterId: user.id, source: 'chat',
+        requesterId: user.id, source: CHANNEL_SOURCE[channel] || 'chat',
       });
       actions.push({ type: 'ticket', id: t.id, number: t.number, url: `/portal/tickets/${t.id}` });
-      logChat(user.id, 'system', `Created ${t.number}`, t.id);
-      return JSON.stringify({ created: true, number: t.number, priority: t.priority, assigned_team_member: t.assignee_name || 'queue', response_target: t.response_due });
+      logChat(user.id, 'system', `Created ${t.number}`, t.id, channel);
+      return JSON.stringify({ created: true, number: t.number, url: link(`/portal/tickets/${t.id}`), priority: t.priority, assigned_team_member: t.assignee_name || 'queue', response_target: t.response_due });
     }
     case 'get_ticket_status': {
       const t = ownTicket(input.ticket_number);
@@ -125,7 +177,7 @@ function runTool(name, input, user, actions) {
         WHERE c.ticket_id = ? AND c.is_internal = 0 ORDER BY c.created_at DESC LIMIT 1`, t.id)[0];
       actions.push({ type: 'ticket', id: t.id, number: t.number, url: `/portal/tickets/${t.id}` });
       return JSON.stringify({
-        number: t.number, subject: t.subject, status: t.status, priority: t.priority, assignee: t.assignee_name || 'Not yet assigned',
+        number: t.number, url: link(`/portal/tickets/${t.id}`), approval: t.approval_status || undefined, subject: t.subject, status: t.status, priority: t.priority, assignee: t.assignee_name || 'Not yet assigned',
         created: t.created_at, resolution_target: t.resolution_due, sla: t.sla.resolution.label,
         latest_update: last ? { by: last.name, at: last.created_at, text: last.body.slice(0, 800) } : null,
       });
@@ -138,9 +190,33 @@ function runTool(name, input, user, actions) {
     case 'add_comment_to_ticket': {
       const t = ownTicket(input.ticket_number);
       if (!t) return 'Ticket not found, or it does not belong to this user.';
-      addComment({ ticketId: t.id, authorId: user.id, body: `${input.message}\n\n(Added via virtual agent chat)`, source: 'chat' });
+      addComment({ ticketId: t.id, authorId: user.id, body: `${input.message}\n\n(Added via virtual agent chat)`, source: CHANNEL_SOURCE[channel] || 'chat' });
       actions.push({ type: 'ticket', id: t.id, number: t.number, url: `/portal/tickets/${t.id}` });
       return `Comment added to ${t.number}.`;
+    }
+    case 'list_service_catalog': {
+      const items = listItems();
+      if (!items.length) return 'The service catalog is empty.';
+      return JSON.stringify(items.map((i) => ({
+        item_id: i.id, name: i.name, description: i.description, approval: APPROVAL_RULES[i.approval], automated: !!i.runbook,
+        fields: i.fields.map((f) => ({ field: f.key, label: f.label, type: f.type, required: f.required, options: f.options.length ? f.options : undefined })),
+      })));
+    }
+    case 'request_catalog_item': {
+      const item = getItem(Number(input.item_id));
+      if (!item || !item.active) return 'Unknown catalog item.';
+      const body = Object.fromEntries((input.answers || []).map((a) => [`f_${a.field}`, a.value]));
+      const { answers, errors } = readAnswers(item, body);
+      if (errors.length) return `Not submitted. ${errors.join(' ')}`;
+      const full = one('SELECT * FROM users WHERE id = ?', user.id);
+      const t = submitRequest(item, full, answers, { source: CHANNEL_SOURCE[channel] || 'chat', note: '(Requested via virtual agent chat)' });
+      actions.push({ type: 'ticket', id: t.id, number: t.number, url: `/portal/tickets/${t.id}` });
+      logChat(user.id, 'system', `Requested ${item.name}: ${t.number}`, t.id, channel);
+      const fresh = getTicket(t.id);
+      return JSON.stringify({
+        submitted: true, number: t.number, url: link(`/portal/tickets/${t.id}`), approval: fresh.approval_status || 'not required',
+        automated: !!item.runbook, note: item.runbook === 'password_reset' || item.runbook === 'new_starter' ? 'Any temporary password is shown only once on the portal request page, never in chat.' : undefined,
+      });
     }
     default:
       return `Unknown tool ${name}`;
@@ -155,9 +231,21 @@ How to help:
 - If self-help does not apply or does not work, offer to raise a ticket. Before creating it, make sure you know what is wrong, any error message, and the impact (just them, or a team). Ask at most two short clarifying questions at a time. Confirm the summary with the user, then create the ticket and give them the reference number.
 - For "what is happening with my ticket", use the ticket tools. Never reveal internal notes; you only see public updates.
 - Security incidents (phishing clicked, suspected compromise, lost device) are urgent: tell the user to disconnect from the network if malware is suspected, and raise a High or Critical ticket straight away.
-- You cannot reset passwords, grant access or change systems yourself; raise a ticket for those.
+- When the user wants something (software, access, a licence, a password or MFA reset, equipment, a new starter or leaver), use the service catalog: list it, collect the item's fields, confirm, then submit. Approvals and automatic fulfilment follow the item's rules; tell the user what happens next.
+- Never ask for, repeat or send a password or one-time code in chat. Temporary passwords are only shown once on the portal request page.
+- If there is a known major incident that matches the user's problem, tell them it is being worked on and offer to add them to updates rather than raising a duplicate ticket.
+- Reply in the language the user writes in.
 
 Style: friendly, professional and concise. Short paragraphs or numbered steps. Use plain markdown (bold, lists, links) only. Do not invent policies, phone numbers or URLs that tools did not give you.`;
+}
+
+function contextPrompt(user, channel) {
+  const incidents = activeIncidents();
+  return [
+    `Signed-in user: ${user.name} <${user.email}>, department: ${user.department || 'unknown'}, role: ${user.role}. Channel: ${channel === 'web' ? 'web portal chat' : channel === 'teams' ? 'Microsoft Teams' : channel === 'whatsapp' ? 'WhatsApp (keep replies short; no tables)' : channel}. Current time: ${new Date().toUTCString()}.`,
+    channel === 'web' ? '' : `Write links as absolute URLs starting with ${config.baseUrl}.`,
+    incidents.length ? `Known major incidents in progress:\n${incidents.map((i) => `- ${i.subject} (since ${i.created_at})`).join('\n')}` : 'No major incidents are in progress.',
+  ].filter(Boolean).join('\n');
 }
 
 async function aiReply(user, convo, text) {
@@ -166,7 +254,7 @@ async function aiReply(user, convo, text) {
   const actions = [];
   const system = [
     { type: 'text', text: systemPrompt() },
-    { type: 'text', text: `Signed-in user: ${user.name} <${user.email}>, department: ${user.department || 'unknown'}, role: ${user.role}. Current time: ${new Date().toUTCString()}.` },
+    { type: 'text', text: contextPrompt(user, convo.channel) },
   ];
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     let response;
@@ -210,7 +298,7 @@ async function aiReply(user, convo, text) {
       let content;
       let isError = false;
       try {
-        content = runTool(block.name, block.input || {}, user, actions);
+        content = runTool(block.name, block.input || {}, user, actions, convo.channel);
       } catch (e) {
         content = `Error: ${e.message}`;
         isError = true;
@@ -226,15 +314,32 @@ async function aiReply(user, convo, text) {
 function fallbackReply(user, convo, text) {
   const actions = [];
   const lower = text.toLowerCase();
+  const channel = convo.channel || 'web';
+  const link = (u) => (channel === 'web' ? u : abs(u));
+  const source = CHANNEL_SOURCE[channel] || 'chat';
+
+  const incident = activeIncidents().find((i) => matchesIncident(i.subject, text));
+  if (incident && convo.state !== 'awaiting_description') {
+    return { reply: `There is a known issue we are already working on: **${incident.subject}**. You don't need to report it; updates will follow. If your problem is different, type **raise a ticket**.`, actions };
+  }
+  if (/\b(password|locked out|forgot)\b/.test(lower) || /\b(mfa|authenticator|new phone)\b/.test(lower) || /\b(catalog|request (software|access|a licen)|install|licen[cs]e)\b/.test(lower)) {
+    const items = listItems();
+    const pick = items.filter((i) => (/password|locked|forgot/.test(lower) && i.runbook === 'password_reset') || (/mfa|authenticator|phone/.test(lower) && i.runbook === 'mfa_reset')
+      || (/install|software/.test(lower) && /software/i.test(i.name)) || (/licen/.test(lower) && i.runbook === 'license_assign'));
+    const show = pick.length ? pick : items.slice(0, 6);
+    if (show.length) {
+      return { reply: `You can request this from the service catalog:\n${show.map((i) => `- [${i.name}](${link(`/portal/catalog/${i.id}`)})${i.runbook ? ' (automatic)' : ''}`).join('\n')}`, actions };
+    }
+  }
 
   if (convo.state === 'awaiting_description') {
     convo.state = null;
     const subject = text.split(/[.!?\n]/)[0].slice(0, 80) || 'Request from chat';
-    const t = createTicket({ subject, description: `${text}\n\n(Raised via virtual agent chat)`, requesterId: user.id, source: 'chat',
+    const t = createTicket({ subject, description: `${text}\n\n(Raised via virtual agent chat)`, requesterId: user.id, source,
       priority: /urgent|critical|down|cannot work|can't work/.test(lower) ? 'High' : 'Medium' });
     actions.push({ type: 'ticket', id: t.id, number: t.number, url: `/portal/tickets/${t.id}` });
-    logChat(user.id, 'system', `Created ${t.number}`, t.id);
-    return { reply: `Done. I've raised **${t.number}** for you and ${t.assignee_name ? `assigned it to ${t.assignee_name}` : 'placed it in the queue'}. You'll get an email confirmation, and you can follow progress under **My requests**.`, actions };
+    logChat(user.id, 'system', `Created ${t.number}`, t.id, channel);
+    return { reply: `Done. I've raised **${t.number}** (${link(`/portal/tickets/${t.id}`)}) for you and ${t.assignee_name ? `assigned it to ${t.assignee_name}` : 'placed it in the queue'}. You'll get an email confirmation, and you can follow progress under **My requests**.`, actions };
   }
 
   const num = text.match(new RegExp(`${config.ticketPrefix}-\\d+`, 'i'));
@@ -248,7 +353,7 @@ function fallbackReply(user, convo, text) {
   if (/\b(my (tickets|requests)|status)\b/.test(lower)) {
     const { rows } = listTickets({ requesterId: user.id, status: 'open' }, { limit: 5 });
     if (!rows.length) return { reply: "You don't have any open requests right now.", actions };
-    return { reply: `Your open requests:\n${rows.map((t) => `- [${t.number}](/portal/tickets/${t.id}) ${t.subject} — **${t.status}**`).join('\n')}`, actions };
+    return { reply: `Your open requests:\n${rows.map((t) => `- [${t.number}](${link(`/portal/tickets/${t.id}`)}) ${t.subject} — **${t.status}**`).join('\n')}`, actions };
   }
   if (/\b(ticket|raise|log|create|agent|human|person|someone)\b/.test(lower)) {
     convo.state = 'awaiting_description';
@@ -260,19 +365,19 @@ function fallbackReply(user, convo, text) {
   const hits = searchKb(text, { limit: 3 });
   if (hits.length) {
     for (const h of hits) actions.push({ type: 'article', id: h.id, title: h.title, url: `/portal/kb/${h.id}` });
-    return { reply: `These articles may help:\n${hits.map((h) => `- [${h.title}](/portal/kb/${h.id})`).join('\n')}\n\nIf they don't solve it, type **raise a ticket**.`, actions };
+    return { reply: `These articles may help:\n${hits.map((h) => `- [${h.title}](${link(`/portal/kb/${h.id}`)})`).join('\n')}\n\nIf they don't solve it, type **raise a ticket**.`, actions };
   }
   convo.state = 'awaiting_description';
   return { reply: "I couldn't find a self-help article for that. Let me raise a ticket for you: please describe the problem in a bit more detail (what happens, any error message, and the impact).", actions };
 }
 
-export async function chat(user, text) {
+export async function chat(user, text, { channel = 'web' } = {}) {
   const message = String(text || '').trim().slice(0, 4000);
   if (!message) return { reply: 'Please type a message.', actions: [] };
-  const convo = getConversation(user.id);
+  const convo = getConversation(user.id, channel);
   convo.turns++;
   convo.updated = Date.now();
-  logChat(user.id, 'user', message);
+  logChat(user.id, 'user', message, null, channel);
   let result;
   if (aiEnabled) {
     try {
@@ -284,7 +389,7 @@ export async function chat(user, text) {
   } else {
     result = fallbackReply(user, convo, message);
   }
-  logChat(user.id, 'assistant', result.reply);
+  logChat(user.id, 'assistant', result.reply, null, channel);
   return { ...result, ai: aiEnabled };
 }
 

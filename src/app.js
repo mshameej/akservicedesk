@@ -15,10 +15,23 @@ import authRoutes from './routes/auth.js';
 import portalRoutes from './routes/portal.js';
 import agentRoutes from './routes/agent.js';
 import adminRoutes from './routes/admin.js';
+import serviceRoutes from './routes/service.js';
+import itsmRoutes from './routes/itsm.js';
+import platformRoutes from './routes/platform.js';
+import { seedCatalog } from './catalog.js';
+import { systemUser } from './runbooks.js';
+import { initPush } from './push.js';
+import { wire } from './wire.js';
+import { colorIcon } from './pack.js';
+import { pendingFor } from './approvals.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 bootstrap();
 initBranding();
+seedCatalog();
+systemUser();
+initPush();
+wire();
 
 export const app = express();
 app.set('view engine', 'ejs');
@@ -45,8 +58,14 @@ app.get('/branding/logo', (req, res) => {
   res.set({ 'Content-Type': f.type, 'Cache-Control': 'public, max-age=86400', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
   res.sendFile(f.file);
 });
+// Installable-app icons in the brand colour.
+app.get('/app-icon/:size.png', (req, res) => {
+  const size = Number(req.params.size) === 512 ? 512 : 192;
+  res.type('image/png').set('Cache-Control', 'public, max-age=86400').send(colorIcon(brand().accent, size));
+});
 app.use(express.urlencoded({ extended: false, limit: '2mb' }));
-app.use(express.json({ limit: '2mb' }));
+// Keep the raw body: WhatsApp webhooks are verified by an HMAC over the exact bytes.
+app.use(express.json({ limit: '2mb', verify: (req, res, buf) => { if (req.path.startsWith('/api/whatsapp/')) req.rawBody = buf; } }));
 app.use(loadUser);
 app.use(sameOrigin);
 
@@ -54,10 +73,17 @@ app.locals.config = config;
 app.locals.h = { esc, markdown, nl2br, fmtDate, fmtDay, timeAgo, slug, fmtMins, isStaff, icon, initials: (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() };
 app.locals.aiEnabled = aiEnabled;
 Object.defineProperty(app.locals, 'brand', { get: brand, enumerable: true });
-app.use((req, res, next) => { res.locals.path = req.path; res.locals.title = ''; res.locals.brand = brand(); next(); });
+app.use((req, res, next) => {
+  res.locals.path = req.path; res.locals.query = req.query; res.locals.title = ''; res.locals.brand = brand();
+  res.locals.pendingApprovals = req.user && req.method === 'GET' ? pendingFor(req.user.id).length : 0;
+  next();
+});
 
+app.use(platformRoutes);
 app.use(authRoutes);
+app.use(serviceRoutes);
 app.use(portalRoutes);
+app.use(itsmRoutes);
 app.use(agentRoutes);
 app.use(adminRoutes);
 

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { one, run, now } from '../db.js';
+import { audit } from '../audit.js';
 import { config } from '../config.js';
 import {
   createSession, destroySession, verifyPassword, hashPassword, requireLogin, isStaff,
@@ -60,9 +61,11 @@ r.get('/auth/entra/callback', async (req, res) => {
     const nextRow = saved ? one('SELECT next FROM oidc_states WHERE state = ?', saved) : null;
     const u = await completeLogin({ code: String(req.query.code || ''), state: saved, cookieState: cookieState ? decodeURIComponent(cookieState) : null });
     createSession(res, u.id);
+    audit(u, 'auth.login', null, 'Microsoft Entra ID', req);
     res.redirect(safeNext(nextRow?.next) || home(u));
   } catch (err) {
     console.error('[entra] sign-in failed:', err.message);
+    audit('entra', 'auth.login_failed', null, err.message, req);
     res.redirect(`/login?error=${encodeURIComponent(err.message)}`);
   }
 });
@@ -78,6 +81,7 @@ r.post('/login', (req, res) => {
   const u = one('SELECT * FROM users WHERE email = ? AND active = 1', email);
   if (!u || !verifyPassword(String(req.body.password || ''), u.password_hash)) {
     fail(key);
+    audit(email || 'unknown', 'auth.login_failed', email, 'password', req);
     return res.status(401).render('login', loginView(req, { email, error: 'Incorrect email or password.' }));
   }
   if (entraEnabled && config.entra.ssoOnly && u.role !== 'admin') {
@@ -85,6 +89,7 @@ r.post('/login', (req, res) => {
   }
   failures.delete(key);
   createSession(res, u.id);
+  audit(u, 'auth.login', null, 'password', req);
   res.redirect(next || home(u));
 });
 

@@ -52,4 +52,12 @@
   document.querySelectorAll('form.confirm').forEach((f) => f.addEventListener('submit', (e) => {
     if (!window.confirm(f.dataset.confirm || 'Are you sure?')) e.preventDefault();
   }));
+  const rbSelect = document.getElementById('rb-select');
+  if (rbSelect) {
+    const sync = () => document.querySelectorAll('.rb-params').forEach((fs) => {
+      const on = fs.dataset.runbook === rbSelect.value;
+      fs.disabled = !on; fs.hidden = !on;
+    });
+    rbSelect.addEventListener('change', sync); sync();
+  }
 })();

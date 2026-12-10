@@ -1,8 +1,11 @@
 import nodemailer from 'nodemailer';
 import { config } from './config.js';
 import { run, now } from './db.js';
+import { graphEnabled, sendMailGraph } from './graph.js';
 
 const smtpConfigured = !!config.smtp.host;
+// Exchange Online through Microsoft Graph (Exchange no longer accepts basic authentication).
+export const graphMail = config.mailTransport === 'graph' && graphEnabled && !!config.graph.mailbox;
 
 const transport = smtpConfigured
   ? nodemailer.createTransport({
@@ -15,7 +18,8 @@ const transport = smtpConfigured
   // in Admin > Email log so the workflow can be tested end to end.
   : nodemailer.createTransport({ jsonTransport: true });
 
-export const mailStatus = () => (smtpConfigured ? `SMTP ${config.smtp.host}` : 'SMTP not configured (emails logged only)');
+export const mailStatus = () => (graphMail ? `Microsoft Graph (${config.graph.mailbox})`
+  : smtpConfigured ? `SMTP ${config.smtp.host}` : 'Not configured (emails logged only)');
 
 import { brand } from './branding.js';
 
@@ -59,16 +63,21 @@ export function renderEmail({ heading, intro, body, ticket, cta }) {
 export async function sendMail({ to, subject, html, text, ticketId = null, inReplyTo = null }) {
   if (!to) return;
   const headers = { 'Auto-Submitted': 'auto-generated', 'X-Auto-Response-Suppress': 'All' };
+  const from = graphMail ? config.graph.mailbox : config.smtp.from;
   try {
-    await transport.sendMail({
-      from: config.smtp.from, to, subject, html, text, headers,
-      ...(inReplyTo ? { inReplyTo, references: [inReplyTo] } : {}),
-    });
+    if (graphMail) {
+      await sendMailGraph({ from: config.graph.mailbox, to, subject, html, text, inReplyTo });
+    } else {
+      await transport.sendMail({
+        from: config.smtp.from, to, subject, html, text, headers,
+        ...(inReplyTo ? { inReplyTo, references: [inReplyTo] } : {}),
+      });
+    }
     run(`INSERT INTO email_log (direction,from_addr,to_addr,subject,ticket_id,status,body,created_at)
-         VALUES ('out',?,?,?,?,?,?,?)`, config.smtp.from, to, subject, ticketId, smtpConfigured ? 'sent' : 'logged', text, now());
+         VALUES ('out',?,?,?,?,?,?,?)`, from, to, subject, ticketId, graphMail || smtpConfigured ? 'sent' : 'logged', text, now());
   } catch (err) {
     console.error('[mail] send failed:', err.message);
     run(`INSERT INTO email_log (direction,from_addr,to_addr,subject,ticket_id,status,error,body,created_at)
-         VALUES ('out',?,?,?,?,'failed',?,?,?)`, config.smtp.from, to, subject, ticketId, err.message, text, now());
+         VALUES ('out',?,?,?,?,'failed',?,?,?)`, from, to, subject, ticketId, err.message, text, now());
   }
 }

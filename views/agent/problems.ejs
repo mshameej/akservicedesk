@@ -1,0 +1,14 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Problems</h1><p class="muted">Root causes behind repeat incidents. Publish a workaround as a known error; resolve the problem to close its incidents together.</p></div>
+  <a class="btn btn-primary" href="/agent/problems/new"><%- h.icon('plus') %> New problem</a></div>
+<div class="card">
+  <div class="tabs"><% for (const [k, l] of [['open','Active'],['Known Error','Known errors'],['Resolved','Resolved'],['Closed','Closed'],['all','All']]) { %><a href="/agent/problems?status=<%= encodeURIComponent(k) %>" class="<%= status === k ? 'active' : '' %>"><%= l %></a><% } %></div>
+  <% if (!rows.length) { %><div class="empty"><%- h.icon('target', 'empty-icon') %>No problems here.</div><% } else { %>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Problem</th><th>Priority</th><th>Status</th><th class="num">Incidents</th><th>Owner</th><th>Updated</th></tr></thead>
+    <tbody><% for (const p of rows) { %><tr>
+      <td><a href="/agent/problems/<%= p.id %>"><strong><%= p.number %></strong> <%= p.title %></a><% if (p.workaround) { %> <span class="tag tag-good">workaround</span><% } %></td>
+      <td><span class="badge pr-<%= h.slug(p.priority) %> plain"><%= p.priority %></span></td><td><span class="tag"><%= p.status %></span></td>
+      <td class="num"><%= p.open_incidents %> open / <%= p.incidents %></td><td class="small"><%= p.owner_name || '—' %></td><td class="small nowrap"><%= h.timeAgo(p.updated_at) %></td></tr><% } %></tbody></table></div><% } %>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

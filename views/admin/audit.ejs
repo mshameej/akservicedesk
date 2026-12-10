@@ -1,0 +1,19 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<% const qs = (o) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries({ ...f, ...o })) if (v) p.set(k, v); return p.toString(); }; %>
+<div class="page-head"><div><h1>Audit log</h1><p class="muted"><%= total %> entries · sign-ins, approvals, automation, configuration and data exports</p></div>
+  <a class="btn" href="/admin/audit.csv?<%= qs({}) %>">Export CSV</a></div>
+<div class="card">
+  <form class="filters" method="get" action="/admin/audit">
+    <input type="search" name="q" value="<%= f.q %>" placeholder="Search actor, target or detail…" aria-label="Search">
+    <select name="action" aria-label="Area"><option value="">All areas</option><% for (const a of actions) { %><option <%= f.action === a ? 'selected' : '' %>><%= a %></option><% } %></select>
+    <input type="date" name="from" value="<%= f.from %>" aria-label="From"><input type="date" name="to" value="<%= f.to %>" aria-label="To">
+    <button class="btn btn-sm" type="submit">Apply</button> <a class="small" href="/admin/audit">Reset</a>
+  </form>
+  <% if (!rows.length) { %><div class="empty">No entries.</div><% } else { %>
+  <div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Detail</th><th>IP</th></tr></thead><tbody>
+  <% for (const a of rows) { %><tr><td class="small nowrap"><%= h.fmtDate(a.created_at) %></td><td class="small"><%= a.actor_name || a.actor_label || 'System' %></td>
+    <td><code class="small"><%= a.action %></code></td><td class="small"><%= a.target || '' %></td><td class="small" style="max-width:420px;word-break:break-word"><%= (a.detail || '').slice(0, 300) %></td><td class="small muted"><%= a.ip || '' %></td></tr><% } %>
+  </tbody></table></div><% } %>
+  <div class="pager"><% if (page > 1) { %><a class="btn btn-sm" href="/admin/audit?<%= qs({ page: page - 1 }) %>">← Newer</a><% } %> <span class="small muted">Page <%= page %> of <%= pages %></span> <% if (page < pages) { %><a class="btn btn-sm" href="/admin/audit?<%= qs({ page: page + 1 }) %>">Older →</a><% } %></div>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

@@ -191,6 +191,238 @@ addColumn('categories', 'team_id', 'INTEGER REFERENCES teams(id) ON DELETE SET N
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_entra_oid ON users(entra_oid) WHERE entra_oid IS NOT NULL;
          CREATE INDEX IF NOT EXISTS idx_tickets_team ON tickets(team_id);`);
 
+// ---- v3: digital IT operations (catalog, approvals, automation, ITIL modules, channels) ---------
+// Ticket sources grew (Teams, WhatsApp, monitoring, mobile, migration). SQLite cannot alter a CHECK
+// constraint, so the table is rebuilt once with the wider list; column order and data are kept.
+export const TICKET_SOURCES = ['portal', 'email', 'chat', 'phone', 'agent', 'teams', 'whatsapp', 'monitor', 'mobile', 'catalog', 'import'];
+function widenTicketSources() {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tickets'").get();
+  if (!row || row.sql.includes("'whatsapp'")) return;
+  const newSql = row.sql
+    .replace(/CHECK \(source IN \([^)]*\)\)/, `CHECK (source IN (${TICKET_SOURCES.map((x) => `'${x}'`).join(',')}))`)
+    .replace(/^CREATE TABLE "?tickets"?/, 'CREATE TABLE tickets_v3');
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN');
+    db.exec(newSql);
+    db.exec('INSERT INTO tickets_v3 SELECT * FROM tickets');
+    db.exec('DROP TABLE tickets');
+    db.exec('ALTER TABLE tickets_v3 RENAME TO tickets');
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status);
+      CREATE INDEX IF NOT EXISTS idx_tickets_assignee ON tickets(assignee_id);
+      CREATE INDEX IF NOT EXISTS idx_tickets_requester ON tickets(requester_id);
+      CREATE INDEX IF NOT EXISTS idx_tickets_created ON tickets(created_at);
+      CREATE INDEX IF NOT EXISTS idx_tickets_team ON tickets(team_id);`);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+widenTicketSources();
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS catalog_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  description TEXT,
+  icon TEXT NOT NULL DEFAULT 'box',
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+  fields TEXT NOT NULL DEFAULT '[]',          -- JSON: [{key,label,type,required,options,help}]
+  approval TEXT NOT NULL DEFAULT 'none' CHECK (approval IN ('none','manager','user','manager_then_user')),
+  approver_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  runbook TEXT,                               -- runbook id run after approval (optional)
+  runbook_params TEXT NOT NULL DEFAULT '{}',  -- JSON: fixed parameters, e.g. {"groupId": "..."}
+  priority TEXT NOT NULL DEFAULT 'Medium',
+  active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 100,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS approvals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id INTEGER REFERENCES tickets(id) ON DELETE CASCADE,
+  change_id INTEGER REFERENCES changes(id) ON DELETE CASCADE,
+  run_id INTEGER REFERENCES runs(id) ON DELETE CASCADE,
+  step INTEGER NOT NULL DEFAULT 1,
+  rule TEXT NOT NULL DEFAULT 'any' CHECK (rule IN ('any','all')),  -- per step: one approver suffices, or all must approve
+  approver_id INTEGER NOT NULL REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('waiting','pending','approved','rejected','cancelled')),
+  comment TEXT,
+  token TEXT NOT NULL UNIQUE,
+  decided_at TEXT,
+  decided_via TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_approvals_approver ON approvals(approver_id, status);
+CREATE TABLE IF NOT EXISTS runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
+  runbook TEXT NOT NULL,
+  params TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL CHECK (status IN ('awaiting_approval','queued','running','succeeded','failed','rejected','simulated')),
+  mode TEXT NOT NULL DEFAULT 'dry-run',
+  output TEXT,
+  secret TEXT,                                -- one-time value (temporary password), shown once to the requester
+  secret_expires TEXT,
+  requested_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE TABLE IF NOT EXISTS problems (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'Open' CHECK (status IN ('Open','Investigating','Known Error','Resolved','Closed')),
+  priority TEXT NOT NULL DEFAULT 'Medium',
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  root_cause TEXT,
+  workaround TEXT,
+  resolution TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+CREATE TABLE IF NOT EXISTS changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  change_type TEXT NOT NULL DEFAULT 'Normal' CHECK (change_type IN ('Standard','Normal','Emergency')),
+  risk TEXT NOT NULL DEFAULT 'Medium' CHECK (risk IN ('Low','Medium','High')),
+  impact TEXT,
+  status TEXT NOT NULL DEFAULT 'Draft' CHECK (status IN ('Draft','Awaiting CAB','Approved','Rejected','Scheduled','In Progress','Implemented','Failed','Cancelled','Closed')),
+  planned_start TEXT,
+  planned_end TEXT,
+  implementation_plan TEXT,
+  backout_plan TEXT,
+  test_plan TEXT,
+  outcome TEXT,
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  problem_id INTEGER REFERENCES problems(id) ON DELETE SET NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS itsm_activity (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN ('problem','change','asset')),
+  record_id INTEGER NOT NULL,
+  actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  action TEXT NOT NULL,
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_itsm_activity ON itsm_activity(kind, record_id);
+CREATE TABLE IF NOT EXISTS assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  asset_tag TEXT,
+  asset_type TEXT NOT NULL DEFAULT 'Laptop',
+  status TEXT NOT NULL DEFAULT 'In use' CHECK (status IN ('In use','In stock','In repair','Retired','Lost')),
+  manufacturer TEXT,
+  model TEXT,
+  serial TEXT,
+  os TEXT,
+  os_version TEXT,
+  compliance TEXT,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  location TEXT,
+  purchase_date TEXT,
+  warranty_end TEXT,
+  notes TEXT,
+  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','intune','import')),
+  intune_id TEXT UNIQUE,
+  last_seen TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_assets_user ON assets(user_id);
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  alert_key TEXT NOT NULL,
+  title TEXT NOT NULL,
+  severity TEXT,
+  state TEXT NOT NULL DEFAULT 'firing' CHECK (state IN ('firing','resolved')),
+  ticket_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
+  occurrences INTEGER NOT NULL DEFAULT 1,
+  payload TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_alerts_key ON alerts(alert_key, state);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor_label TEXT,
+  action TEXT NOT NULL,
+  target TEXT,
+  detail TEXT,
+  ip TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
+CREATE TABLE IF NOT EXISTS report_schedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  recipients TEXT NOT NULL,
+  frequency TEXT NOT NULL CHECK (frequency IN ('daily','weekly','monthly')),
+  weekday INTEGER NOT NULL DEFAULT 0,          -- weekly: 0 = Sunday
+  hour INTEGER NOT NULL DEFAULT 8,             -- local hour in the default calendar's time zone
+  range_days INTEGER NOT NULL DEFAULT 7,
+  team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  last_sent TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS channel_links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  channel TEXT NOT NULL CHECK (channel IN ('teams','whatsapp','push')),
+  external_id TEXT NOT NULL,                   -- Teams user id / WhatsApp number / push endpoint
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  data TEXT,                                   -- JSON: Teams conversation reference / push subscription
+  last_inbound_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (channel, external_id)
+);
+CREATE INDEX IF NOT EXISTS idx_channel_links_user ON channel_links(user_id, channel);
+`);
+addColumn('users', 'manager_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
+addColumn('users', 'cab_member', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'is_system', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('tickets', 'catalog_item_id', 'INTEGER REFERENCES catalog_items(id) ON DELETE SET NULL');
+addColumn('tickets', 'form_data', 'TEXT');
+addColumn('tickets', 'approval_status', 'TEXT');
+addColumn('tickets', 'problem_id', 'INTEGER REFERENCES problems(id) ON DELETE SET NULL');
+addColumn('tickets', 'change_id', 'INTEGER REFERENCES changes(id) ON DELETE SET NULL');
+addColumn('tickets', 'asset_id', 'INTEGER REFERENCES assets(id) ON DELETE SET NULL');
+addColumn('tickets', 'triage', 'TEXT');
+addColumn('tickets', 'triage_accepted', 'INTEGER');
+addColumn('tickets', 'sentiment', 'TEXT');
+addColumn('tickets', 'major_incident', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('tickets', 'duplicate_of', 'INTEGER REFERENCES tickets(id) ON DELETE SET NULL');
+addColumn('tickets', 'external_ref', 'TEXT');
+addColumn('tickets', 'automated', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('chat_log', 'channel', "TEXT NOT NULL DEFAULT 'web'");
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_external_ref ON tickets(external_ref) WHERE external_ref IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS idx_tickets_problem ON tickets(problem_id);
+         CREATE INDEX IF NOT EXISTS idx_tickets_change ON tickets(change_id);`);
+
+export function getSetting(key, fallback = null) {
+  const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  return r ? r.value : fallback;
+}
+export function setSetting(key, value) {
+  if (value === null || value === undefined) db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+  else db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
+}
+
 export const now = () => new Date().toISOString();
 
 export function tx(fn) {

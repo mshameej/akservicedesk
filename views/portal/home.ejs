@@ -17,13 +17,17 @@
   </div>
 </section>
 
+<% for (const mi of incidents) { %><div class="mi-banner"><%- h.icon('alert') %><span><strong>Known issue:</strong> <%= mi.subject %>. We're working on it; no need to report it. <span class="muted">Since <%= h.timeAgo(mi.created_at) %>.</span></span></div><% } %>
 <div class="tiles actions">
   <a class="tile" href="/portal/new?type=Incident"><span class="tile-icon t-blue"><%- h.icon('wrench') %></span><strong>Report a problem</strong><span>Something is broken or not working as expected</span></a>
-  <a class="tile" href="/portal/new?type=Service%20Request"><span class="tile-icon t-violet"><%- h.icon('box') %></span><strong>Request something</strong><span>New equipment, software, access or accounts</span></a>
+  <a class="tile" href="/portal/catalog"><span class="tile-icon t-violet"><%- h.icon('box') %></span><strong>Request something</strong><span>Service catalog: access, software, equipment, accounts</span></a>
   <a class="tile" href="/portal/tickets"><span class="tile-icon t-aqua"><%- h.icon('list') %></span><strong>My requests</strong><span><%= counts.open || 0 %> open<%= counts.resolved ? ' · ' + counts.resolved + ' awaiting your confirmation' : '' %></span></a>
   <a class="tile" href="/portal/kb"><span class="tile-icon t-orange"><%- h.icon('book') %></span><strong>Knowledge base</strong><span>Step-by-step guides and FAQs</span></a>
 </div>
 
+<% if (pendingApprovals) { %><div class="alert alert-info"><%- h.icon('hourglass') %> You have <strong><%= pendingApprovals %></strong> approval<%= pendingApprovals === 1 ? '' : 's' %> waiting. <a href="/approvals">Review now</a></div><% } %>
+<% if (catalog.length) { %><div class="card"><div class="card-head"><h2>Popular requests</h2><a class="small" href="/portal/catalog">Full catalog <%- h.icon('arrowRight') %></a></div>
+  <div class="chips"><% for (const c of catalog) { %><a class="chip" href="/portal/catalog/<%= c.id %>"><%= c.name %></a><% } %></div></div><% } %>
 <div class="cols">
   <div class="card">
     <div class="card-head"><h2>Your recent requests</h2><a href="/portal/tickets?filter=all" class="small">View all <%- h.icon('arrowRight') %></a></div>

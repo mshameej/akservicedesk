@@ -1,0 +1,49 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<% const on = (v, label = 'Connected') => v ? `<span class="status-ok">● ${label}</span>` : '<span class="status-off">○ Not configured</span>'; %>
+<div class="page-head"><div><h1>Integrations</h1><p class="muted">Channels and Microsoft 365 connections. Settings come from environment variables (see <code>.env.example</code>); nothing secret is shown here.</p></div></div>
+<% if (flash) { %><div class="alert alert-info"><%= flash %></div><% } %>
+<div class="grid-2">
+  <div class="card">
+    <div class="card-head"><h2><%- h.icon('shield') %> Microsoft Graph</h2><%- on(s.graph) %></div>
+    <p class="small muted">App-only access for email, automation runbooks and Intune. Tenant: <%= s.graphTenant || '—' %></p>
+    <% if (test) { %><ul class="steps"><% for (const t of test) { %><li><span class="dot <%= t.ok ? 'approved' : 'rejected' %>"><%= t.ok ? '✓' : '!' %></span><span><strong><%= t.check %></strong><div class="small muted"><%= t.detail %></div></span></li><% } %></ul><% } %>
+    <form method="post" action="/admin/integrations/test-graph"><button class="btn btn-sm" type="submit" <%= s.graph ? '' : 'disabled' %>>Test connection and permissions</button></form>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2><%- h.icon('mail') %> Email</h2><%- on(!/^Not configured/.test(s.mail), s.graphMail ? 'Microsoft Graph' : 'SMTP') %></div>
+    <p class="small muted">Outbound: <%= s.mail %>. Inbound: <%= s.graphMail ? 'polls ' + s.mailbox + ' for unread mail' : 'IMAP or webhook (see Email log)' %>.</p>
+    <form method="post" action="/admin/integrations/poll-mail"><button class="btn btn-sm" type="submit" <%= s.graphMail ? '' : 'disabled' %>>Check mailbox now</button></form>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2><%- h.icon('chat') %> Microsoft Teams</h2><%- on(s.teams) %></div>
+    <p class="small">Bot messaging endpoint: <code><%= s.urls.teams %></code></p>
+    <p class="small muted"><%= s.teamsUsers %> people have talked to the bot. Alerts channel webhook: <%= s.teamsWebhook ? 'set' : 'not set' %>.</p>
+    <a class="btn btn-sm" href="/admin/integrations/teams-app.zip" <%= s.teams ? '' : 'aria-disabled="true"' %>>Download Teams app package</a>
+    <p class="small muted" style="margin-bottom:0">Upload it in the Teams admin centre (Manage apps › Upload) and pin it for everyone with a setup policy.</p>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2><%- h.icon('phone') %> WhatsApp Business</h2><%- on(s.whatsapp) %></div>
+    <p class="small">Webhook URL: <code><%= s.urls.whatsapp %></code> · subscribe to <code>messages</code></p>
+    <p class="small muted">Phone number ID: <%= s.whatsappNumberId || '—' %> · update template: <%= s.whatsappTemplate || 'none (updates only within 24 h of the user\'s last message)' %> · <%= s.whatsappUsers %> linked people. Users are matched by the mobile number on their profile.</p>
+  </div>
+  <div class="card" id="alerts">
+    <div class="card-head"><h2><%- h.icon('bell') %> Monitoring alerts</h2><%- on(s.alerts, 'Accepting alerts') %></div>
+    <p class="small">Webhook: <code><%= s.urls.alerts %></code></p>
+    <p class="small muted">Azure Monitor action groups (common alert schema), Defender, Sentinel or any JSON with title, severity and status.</p>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2><%- h.icon('bell') %> Mobile app &amp; push</h2><span class="status-ok">● Ready</span></div>
+    <p class="small muted">The portal installs as an app on phones and desktops. <%= s.pushUsers %> people have notifications turned on.</p>
+  </div>
+  <div class="card" id="ai">
+    <div class="card-head"><h2><%- h.icon('sparkle') %> AI assistant &amp; triage</h2><%- on(s.ai, 'Claude') %></div>
+    <p class="small muted"><%= s.ai ? 'Model ' + s.aiModel + '.' : 'Without an API key the assistant and triage use built-in rules.' %></p>
+    <form method="post" action="/admin/integrations/triage"><label class="check"><input type="checkbox" name="auto" <%= s.triageAuto ? 'checked' : '' %>> Apply confident triage automatically (category, raise priority, team)</label> <button class="btn btn-sm" type="submit">Save</button></form>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2><%- h.icon('bolt') %> Automation</h2><span class="tag <%= s.automation === 'live' ? 'tag-crit' : 'tag-auto' %>"><%= s.automation %></span></div>
+    <p class="small muted">Runbooks for passwords, MFA, groups, licences, devices, new starters and leavers. <a href="/admin/automation">Manage automation</a></p>
+    <p class="small muted" style="margin:0">Sign-in: <%= s.entra ? 'Microsoft Entra ID' : 'local accounts' %>.</p>
+  </div>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

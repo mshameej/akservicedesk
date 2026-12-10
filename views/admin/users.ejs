@@ -10,7 +10,10 @@
       <div class="field"><label>Department</label><input type="text" name="department"></div>
       <div class="field"><label>Location / office</label><input type="text" name="location" placeholder="Used to route to a regional team"></div>
       <div class="field"><label>Team (agents)</label><select name="team_id"><option value="">Default team</option><% for (const t of teams) { %><option value="<%= t.id %>"><%= t.name %></option><% } %></select></div>
+      <div class="field"><label>Mobile (WhatsApp)</label><input type="tel" name="phone" placeholder="+966 5x xxx xxxx"></div>
+      <div class="field"><label>Manager email</label><input type="email" name="manager_email" placeholder="Approves catalog requests"></div>
       <div class="field"><label>Password</label><input type="text" name="password" placeholder="Leave blank to generate"></div>
+      <div class="field" style="align-self:end"><label class="check"><input type="checkbox" name="cab_member"> CAB member (agents/admins)</label></div>
     </div>
     <button class="btn btn-primary" type="submit">Create user</button>
   </form>
@@ -22,7 +25,7 @@
     <button class="btn btn-sm" type="submit">Filter</button>
   </form>
   <div class="table-wrap"><table class="table">
-    <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Location</th><th>Team</th><th class="num">Tickets</th><th>Active</th><th>Reset password</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Location</th><th>Team</th><th>Mobile</th><th>Manager</th><th>CAB</th><th class="num">Tickets</th><th>Active</th><th>Reset password</th><th></th></tr></thead>
     <tbody><% for (const u of rows) { %>
       <tr>
         <td><input form="uf<%= u.id %>" type="text" name="name" value="<%= u.name %>" style="min-width:150px"></td>
@@ -31,6 +34,9 @@
         <td><input form="uf<%= u.id %>" type="text" name="department" value="<%= u.department || '' %>"></td>
         <td><input form="uf<%= u.id %>" type="text" name="location" value="<%= u.location || '' %>" style="min-width:110px"></td>
         <td><select form="uf<%= u.id %>" name="team_id"><option value="">—</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= u.team_id === t.id ? 'selected' : '' %>><%= t.name %></option><% } %></select></td>
+        <td><input form="uf<%= u.id %>" type="tel" name="phone" value="<%= u.phone || '' %>" style="min-width:120px" aria-label="Mobile"></td>
+        <td><input form="uf<%= u.id %>" type="email" name="manager_email" value="<%= managerEmail[u.id] || '' %>" style="min-width:160px" aria-label="Manager email"></td>
+        <td><input form="uf<%= u.id %>" type="checkbox" name="cab_member" <%= u.cab_member ? 'checked' : '' %> <%= u.role === 'requester' ? 'disabled' : '' %> aria-label="CAB member"></td>
         <td class="num"><%= u.tickets %></td>
         <td><input form="uf<%= u.id %>" type="checkbox" name="active" <%= u.active ? 'checked' : '' %> aria-label="Active"></td>
         <td><input form="uf<%= u.id %>" type="checkbox" name="reset_password" aria-label="Reset password"></td>

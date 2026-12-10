@@ -1,0 +1,25 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<% const form = (s) => `
+  <div class="grid-3">
+    <div class="field"><label>Name</label><input name="name" value="${h.esc(s.name || '')}" required></div>
+    <div class="field"><label>Recipients</label><input name="recipients" value="${h.esc(s.recipients || '')}" placeholder="cio@company.com, it-leads@company.com" required></div>
+    <div class="field"><label>Team</label><select name="team_id"><option value="">All teams</option>${teams.map((t) => `<option value="${t.id}" ${s.team_id === t.id ? 'selected' : ''}>${h.esc(t.name)}</option>`).join('')}</select></div>
+    <div class="field"><label>Frequency</label><select name="frequency">${['daily', 'weekly', 'monthly'].map((f) => `<option ${s.frequency === f ? 'selected' : ''}>${f}</option>`).join('')}</select></div>
+    <div class="field"><label>Day (weekly)</label><select name="weekday">${WEEKDAYS.map((d, i) => `<option value="${i}" ${Number(s.weekday) === i ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+    <div class="field"><label>Hour (local)</label><input name="hour" type="number" min="0" max="23" value="${s.hour ?? 8}"></div>
+    <div class="field"><label>Covering</label><select name="range_days">${[[1, 'Previous day'], [7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days']].map(([v, l]) => `<option value="${v}" ${Number(s.range_days) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="field" style="align-self:end"><label class="check"><input type="checkbox" name="active" ${s.active !== 0 ? 'checked' : ''}> Active</label></div>
+  </div>`; %>
+<div class="page-head"><div><h1>Scheduled reports</h1><p class="muted">Management summaries emailed automatically: volumes, SLA, satisfaction and the digital-operations KPIs.</p></div></div>
+<% if (flash) { %><div class="alert alert-info"><%= flash %></div><% } %>
+<% for (const s of rows) { %>
+<details class="card" id="s-<%= s.id %>"><summary style="cursor:pointer"><strong><%= s.name %></strong> <span class="small muted">· <%= s.when %> · <%= s.recipients %><%= s.last_sent ? ' · last sent ' + h.timeAgo(s.last_sent) : '' %></span> <span class="pill <%= s.active ? 'pill-open' : 'pill-closed' %>"><%= s.active ? 'Active' : 'Paused' %></span></summary>
+  <form method="post" action="/admin/reports/<%= s.id %>" style="margin-top:14px"><%- form(s) %>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" type="submit">Save</button>
+      <button class="btn" type="submit" name="send" value="1">Send now</button>
+      <a class="btn" href="/admin/reports/<%= s.id %>/preview" target="_blank">Preview</a>
+      <button class="btn btn-danger" type="submit" name="delete" value="1" formnovalidate>Delete</button></div></form>
+</details><% } %>
+<% if (!rows.length) { %><div class="card empty">No reports scheduled yet.</div><% } %>
+<form class="card" method="post" action="/admin/reports"><h2>New schedule</h2><%- form({ frequency: 'weekly', weekday: 0, hour: 8, range_days: 7, active: 1 }) %><button class="btn btn-primary" type="submit">Schedule report</button></form>
+<%- include('../partials/foot', { area: 'agent' }) %>

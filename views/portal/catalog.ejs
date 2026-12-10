@@ -1,0 +1,20 @@
+<%- include('../partials/head', { area: 'portal' }) %>
+<div class="page-head"><div><h1>Service catalog</h1><p class="muted">Request access, software, equipment and account changes. Many requests are completed automatically once approved.</p></div>
+  <a class="btn" href="/portal/new?type=Service%20Request"><%- h.icon('plus') %> Something else</a></div>
+<% if (!items.length) { %><div class="card empty">The catalog is empty. Use <a href="/portal/new">Submit a request</a> instead.</div><% } else { %>
+<div class="catalog-grid">
+  <% for (const i of items) { %>
+  <a class="tile" href="/portal/catalog/<%= i.id %>">
+    <span class="tile-icon t-violet"><%- h.icon(i.icon || 'box') %></span>
+    <strong><%= i.name %></strong>
+    <span><%= i.description %></span>
+    <div class="meta">
+      <% if (i.approval !== 'none') { %><span class="tag tag-appr"><%- h.icon('hourglass') %> <%= APPROVAL_RULES[i.approval] %></span><% } %>
+      <% if (i.runbook) { %><span class="tag tag-auto"><%- h.icon('bolt') %> Automated</span><% } %>
+      <% if (i.category) { %><span class="tag"><%= i.category %></span><% } %>
+    </div>
+  </a>
+  <% } %>
+</div>
+<% } %>
+<%- include('../partials/foot', { area: 'portal' }) %>

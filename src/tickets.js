@@ -2,12 +2,15 @@ import { db, one, all, run, now, tx } from './db.js';
 import { config } from './config.js';
 import { sendMail, renderEmail } from './mailer.js';
 import { addBusinessMinutes, scheduleForTeam, routeTeam } from './businessHours.js';
+import { emit } from './events.js';
+import { TICKET_SOURCES } from './db.js';
 
 export const STATUSES = ['New', 'Open', 'In Progress', 'Pending', 'Resolved', 'Closed'];
 export const OPEN_STATUSES = ['New', 'Open', 'In Progress', 'Pending'];
 export const PRIORITIES = ['Critical', 'High', 'Medium', 'Low'];
 export const TYPES = ['Incident', 'Service Request', 'Question', 'Problem', 'Change'];
-export const SOURCES = ['portal', 'email', 'chat', 'phone', 'agent'];
+export const SOURCES = TICKET_SOURCES;
+export const AGENT_SOURCES = ['phone', 'agent', 'email', 'portal', 'chat', 'teams', 'whatsapp'];
 
 const NUMBER_OFFSET = 1000;
 export const ticketNumber = (id) => `${config.ticketPrefix}-${id + NUMBER_OFFSET}`;
@@ -142,14 +145,18 @@ export function createTicket(input, { notify = true, autoAssign = true } = {}) {
   const assigneeId = input.assigneeId ? Number(input.assigneeId) : (autoAssign ? pickAssignee(categoryId, teamId) : null);
   const due = slaDue(priority, at, teamId);
 
+  const source = TICKET_SOURCES.includes(input.source) ? input.source : 'portal';
   const id = tx(() => {
     const r = run(`INSERT INTO tickets (subject, description, status, priority, type, category_id, requester_id, assignee_id,
-                    source, created_at, updated_at, response_due, resolution_due, email_message_id, team_id)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      subject, description, 'New', priority, type, categoryId, input.requesterId, assigneeId,
-      input.source || 'portal', at, at, due.response_due, due.resolution_due, input.emailMessageId || null, teamId);
+                    source, created_at, updated_at, response_due, resolution_due, email_message_id, team_id,
+                    catalog_item_id, form_data, approval_status, external_ref, asset_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      subject, description, input.status || 'New', priority, type, categoryId, input.requesterId, assigneeId,
+      source, at, at, due.response_due, due.resolution_due, input.emailMessageId || null, teamId,
+      input.catalogItemId || null, input.formData ? JSON.stringify(input.formData) : null, input.approvalStatus || null,
+      input.externalRef || null, input.assetId || null);
     const tid = Number(r.lastInsertRowid);
-    logActivity(tid, input.actorId ?? input.requesterId, 'created', `via ${input.source || 'portal'}`, at);
+    logActivity(tid, input.actorId ?? input.requesterId, 'created', `via ${source}`, at);
     if (assigneeId) {
       const a = one('SELECT name FROM users WHERE id = ?', assigneeId);
       logActivity(tid, null, 'assigned', `Auto-assigned to ${a?.name}`, at);
@@ -169,6 +176,7 @@ export function createTicket(input, { notify = true, autoAssign = true } = {}) {
     sendMail({ to: t.requester_email, subject: `[${t.number}] ${t.subject}`, ...ack, ticketId: t.id, inReplyTo: input.emailMessageId });
     if (t.assignee_email) notifyAssignee(t);
   }
+  if (!input.silent) emit('ticket.created', { ticket: t, notify });
   return t;
 }
 
@@ -211,6 +219,7 @@ export function addComment({ ticketId, authorId, body, isInternal = false, sourc
     return Number(r.lastInsertRowid);
   });
 
+  if (!internal) emit('ticket.comment', { ticketId, authorId, staff, body: String(body).trim(), source, notify });
   if (notify && !internal) {
     const t = getTicket(ticketId);
     if (staff) {
@@ -231,7 +240,7 @@ export function addComment({ ticketId, authorId, body, isInternal = false, sourc
   return commentId;
 }
 
-const EDITABLE = ['status', 'priority', 'type', 'category_id', 'team_id', 'assignee_id', 'subject'];
+const EDITABLE = ['status', 'priority', 'type', 'category_id', 'team_id', 'assignee_id', 'subject', 'problem_id', 'change_id', 'asset_id', 'major_incident', 'approval_status'];
 
 export function updateTicket(id, changes, actorId, { notify = true, at = now() } = {}) {
   const t0 = getTicket(id);
@@ -243,6 +252,7 @@ export function updateTicket(id, changes, actorId, { notify = true, at = now() }
     if (!(key in changes)) continue;
     let v = changes[key];
     if (key.endsWith('_id')) v = v === '' || v === null || v === undefined ? null : Number(v);
+    if (key === 'major_incident') v = v ? 1 : 0;
     if (key === 'status' && !STATUSES.includes(v)) continue;
     if (key === 'priority' && !PRIORITIES.includes(v)) continue;
     if (key === 'type' && !TYPES.includes(v)) continue;
@@ -290,6 +300,15 @@ export function updateTicket(id, changes, actorId, { notify = true, at = now() }
       } else if (key === 'team_id') {
         const name = to ? one('SELECT name FROM teams WHERE id = ?', to)?.name : 'None';
         logActivity(id, actorId, 'team', `Team → ${name}`, at);
+      } else if (key === 'problem_id') {
+        logActivity(id, actorId, 'problem', to ? `Linked to problem PRB-${to}` : 'Unlinked from problem', at);
+      } else if (key === 'change_id') {
+        logActivity(id, actorId, 'change', to ? `Linked to change CHG-${to}` : 'Unlinked from change', at);
+      } else if (key === 'asset_id') {
+        const name = to ? one('SELECT name FROM assets WHERE id = ?', to)?.name : 'None';
+        logActivity(id, actorId, 'asset', `Asset → ${name}`, at);
+      } else if (key === 'major_incident') {
+        logActivity(id, actorId, 'major', to ? 'Declared a major incident' : 'Major incident stood down', at);
       } else if (key === 'category_id') {
         const name = to ? one('SELECT name FROM categories WHERE id = ?', to)?.name : 'None';
         logActivity(id, actorId, 'category', `Category → ${name}`, at);
@@ -300,6 +319,7 @@ export function updateTicket(id, changes, actorId, { notify = true, at = now() }
   });
 
   const t = getTicket(id);
+  emit('ticket.updated', { ticket: t, before: t0, changes: Object.fromEntries(log.map(([k, f, v]) => [k, { from: f, to: v }])), actorId, notify });
   if (notify) {
     if (newStatus === 'Resolved') {
       const m = renderEmail({

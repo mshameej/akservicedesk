@@ -1,0 +1,25 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><div class="muted small"><a href="/agent/assets">Assets</a></div><h1><%= title %></h1></div></div>
+<form class="card" method="post" action="/agent/assets<%= a.id ? '/' + a.id : '' %>" style="max-width:860px">
+  <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+  <% if (a.source === 'intune') { %><div class="alert alert-info">This device comes from Intune. Hardware and OS fields are overwritten at the next sync; owner, status, location, dates and notes are kept.</div><% } %>
+  <div class="grid-3">
+    <div class="field"><label>Name</label><input name="name" value="<%= a.name || '' %>" required></div>
+    <div class="field"><label>Asset tag</label><input name="asset_tag" value="<%= a.asset_tag || '' %>"></div>
+    <div class="field"><label>Type</label><select name="asset_type"><% for (const x of ASSET_TYPES) { %><option <%= a.asset_type === x ? 'selected' : '' %>><%= x %></option><% } %></select></div>
+    <div class="field"><label>Manufacturer</label><input name="manufacturer" value="<%= a.manufacturer || '' %>"></div>
+    <div class="field"><label>Model</label><input name="model" value="<%= a.model || '' %>"></div>
+    <div class="field"><label>Serial number</label><input name="serial" value="<%= a.serial || '' %>"></div>
+    <div class="field"><label>OS</label><input name="os" value="<%= a.os || '' %>"></div>
+    <div class="field"><label>OS version</label><input name="os_version" value="<%= a.os_version || '' %>"></div>
+    <div class="field"><label>Status</label><select name="status"><% for (const x of ASSET_STATUSES) { %><option <%= a.status === x ? 'selected' : '' %>><%= x %></option><% } %></select></div>
+    <div class="field"><label>User email</label><input name="user_email" type="email" value="<%= a.user_email || '' %>" placeholder="Leave empty if not assigned"></div>
+    <div class="field"><label>Location</label><input name="location" value="<%= a.location || '' %>"></div>
+    <div></div>
+    <div class="field"><label>Purchase date</label><input type="date" name="purchase_date" value="<%= a.purchase_date || '' %>"></div>
+    <div class="field"><label>Warranty end</label><input type="date" name="warranty_end" value="<%= a.warranty_end || '' %>"></div>
+  </div>
+  <div class="field"><label>Notes</label><textarea name="notes" style="min-height:70px"><%= a.notes || '' %></textarea></div>
+  <button class="btn btn-primary" type="submit">Save asset</button>
+</form>
+<%- include('../partials/foot', { area: 'agent' }) %>

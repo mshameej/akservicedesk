@@ -9,6 +9,7 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { config } from './config.js';
 import { one, run, now } from './db.js';
+import { graphEnabled, listUnreadMail, listAttachments, markRead } from './graph.js';
 import {
   createTicket, addComment, parseTicketNumber, findOrCreateRequester, getTicket, PRIORITIES,
 } from './tickets.js';
@@ -57,13 +58,14 @@ export function processInboundEmail(msg) {
 
   const logIn = (status, ticketId = null, error = null) => run(
     `INSERT INTO email_log (direction, from_addr, to_addr, subject, ticket_id, status, error, body, created_at)
-     VALUES ('in',?,?,?,?,?,?,?,?)`, from, config.imap.user || null, subject, ticketId, status, error,
+     VALUES ('in',?,?,?,?,?,?,?,?)`, from, config.graph.mailbox || config.imap.user || null, subject, ticketId, status, error,
     String(msg.text || '').slice(0, 5000), now());
 
   if (!from || !from.includes('@')) { logIn('ignored', null, 'No sender'); return { action: 'ignored' }; }
   // Mail-loop protection: never answer auto-replies, bounces, or our own notifications.
   if ((autoSubmitted && autoSubmitted !== 'no') || /mailer-daemon|postmaster|no-?reply/i.test(from)
-      || (config.smtp.from && config.smtp.from.toLowerCase().includes(from))) {
+      || (config.smtp.from && config.smtp.from.toLowerCase().includes(from))
+      || (config.graph.mailbox && config.graph.mailbox.toLowerCase() === from)) {
     logIn('ignored', null, 'Auto-generated message');
     return { action: 'ignored' };
   }
@@ -141,5 +143,46 @@ export function startImapPolling() {
   if (!config.imap.host) return false;
   pollOnce();
   setInterval(pollOnce, config.imap.pollSeconds * 1000).unref();
+  return true;
+}
+
+// ------------------------------------------------- Exchange Online via Microsoft Graph
+let graphPolling = false;
+export async function pollGraphOnce() {
+  if (graphPolling) return 0;
+  graphPolling = true;
+  const mailbox = config.graph.mailbox;
+  let n = 0;
+  try {
+    for (const m of await listUnreadMail(mailbox)) {
+      try {
+        const headers = Object.fromEntries((m.internetMessageHeaders || []).map((h) => [h.name.toLowerCase(), h.value]));
+        const attachments = m.hasAttachments ? (await listAttachments(mailbox, m.id))
+          .filter((a) => a['@odata.type'] === '#microsoft.graph.fileAttachment' && a.contentBytes)
+          .map((a) => ({ filename: a.name, contentType: a.contentType, size: a.size, contentDisposition: a.isInline ? 'inline' : 'attachment', content: Buffer.from(a.contentBytes, 'base64') })) : [];
+        processInboundEmail({
+          from: m.from?.emailAddress?.address, fromName: m.from?.emailAddress?.name, subject: m.subject,
+          text: m.body?.contentType === 'html' ? m.body.content.replace(/<[^>]+>/g, ' ') : m.body?.content,
+          messageId: m.internetMessageId, headers, attachments,
+        });
+        n++;
+      } catch (e) {
+        console.error('[graph-mail] failed to process message', m.id, e.message);
+      }
+      // Mark read even when processing failed, so one bad message cannot block the queue.
+      await markRead(mailbox, m.id).catch((e) => console.error('[graph-mail] mark read failed:', e.message));
+    }
+  } catch (e) {
+    console.error('[graph-mail] poll error:', e.message);
+  } finally {
+    graphPolling = false;
+  }
+  return n;
+}
+
+export function startGraphMailPolling() {
+  if (config.mailTransport !== 'graph' || !graphEnabled || !config.graph.mailbox) return false;
+  pollGraphOnce();
+  setInterval(pollGraphOnce, config.graph.mailPollSeconds * 1000).unref();
   return true;
 }

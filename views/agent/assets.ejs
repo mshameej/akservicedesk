@@ -1,0 +1,28 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Assets</h1><p class="muted"><%= counts.n || 0 %> devices · <%= counts.intune || 0 %> from Intune<%= lastSync ? ' · last sync ' + h.timeAgo(lastSync) : '' %></p></div>
+  <div style="display:flex;gap:8px">
+    <form method="post" action="/agent/assets/sync"><button class="btn" type="submit" <%= graphEnabled ? '' : 'disabled title="Configure Microsoft Graph under Admin › Integrations"' %>><%- h.icon('refresh') %> Sync from Intune</button></form>
+    <a class="btn btn-primary" href="/agent/assets/new"><%- h.icon('plus') %> Add asset</a></div></div>
+<% if (flash) { %><div class="alert alert-info"><%= flash %></div><% } %>
+<div class="kpis">
+  <div class="kpi"><div class="label">Devices</div><div class="value"><%= counts.n || 0 %></div></div>
+  <div class="kpi <%= counts.noncompliant ? 'alert-kpi' : '' %>"><div class="label">Not compliant</div><div class="value"><%= counts.noncompliant || 0 %></div><div class="sub">Intune compliance policy</div></div>
+  <div class="kpi"><div class="label">In use, no owner</div><div class="value"><%= counts.unassigned || 0 %></div></div>
+  <div class="kpi"><div class="label">Warranty ends ≤ 60 days</div><div class="value"><%= counts.warranty || 0 %></div></div>
+</div>
+<div class="card">
+  <form class="filters" method="get" action="/agent/assets">
+    <input type="search" name="q" value="<%= f.q %>" placeholder="Name, tag, serial, model or user…" aria-label="Search">
+    <select name="type" aria-label="Type"><option value="">Any type</option><% for (const x of ASSET_TYPES) { %><option <%= f.type === x ? 'selected' : '' %>><%= x %></option><% } %></select>
+    <select name="status" aria-label="Status"><option value="">Any status</option><% for (const x of ASSET_STATUSES) { %><option <%= f.status === x ? 'selected' : '' %>><%= x %></option><% } %></select>
+    <button class="btn btn-sm" type="submit">Apply</button> <a class="small" href="/agent/assets">Reset</a>
+  </form>
+  <% if (!rows.length) { %><div class="empty"><%- h.icon('cpu', 'empty-icon') %>No assets yet. Add one, or connect Microsoft Graph and sync from Intune.</div><% } else { %>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Device</th><th>Type</th><th>User</th><th>OS</th><th>Compliance</th><th>Status</th><th>Last seen</th></tr></thead><tbody>
+  <% for (const a of rows) { %><tr><td><a href="/agent/assets/<%= a.id %>"><strong><%= a.name %></strong></a><div class="small muted"><%= [a.asset_tag, a.manufacturer, a.model].filter(Boolean).join(' · ') %></div></td>
+    <td class="small"><%= a.asset_type %><%= a.source === 'intune' ? ' · Intune' : '' %></td><td class="small"><%= a.user_name || '—' %></td><td class="small"><%= [a.os, a.os_version].filter(Boolean).join(' ') || '—' %></td>
+    <td><% if (a.compliance) { %><span class="tag <%= a.compliance === 'compliant' ? 'tag-good' : a.compliance === 'noncompliant' ? 'tag-crit' : '' %>"><%= a.compliance %></span><% } else { %>—<% } %></td>
+    <td class="small"><%= a.status %></td><td class="small nowrap"><%= a.last_seen ? h.timeAgo(a.last_seen) : '—' %></td></tr><% } %>
+  </tbody></table></div><% } %>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

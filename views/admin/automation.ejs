@@ -1,0 +1,23 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<% const count = (rb, st) => stats.filter((s) => s.runbook === rb && (!st || s.status === st)).reduce((a, s) => a + s.n, 0); %>
+<div class="page-head"><div><h1>Automation</h1><p class="muted">Runbooks act on Microsoft 365 through Graph. In dry-run they only log what they would do.</p></div><a class="btn" href="/agent/runs">Run history</a></div>
+<% if (flash) { %><div class="alert alert-info"><%= flash %></div><% } %>
+<form class="card" method="post" action="/admin/automation">
+  <div class="card-head"><h2>Mode</h2><span class="tag <%= mode === 'live' ? 'tag-crit' : 'tag-auto' %>"><%= mode %></span></div>
+  <% if (!graphEnabled) { %><div class="alert alert-info">Microsoft Graph is not configured, so automation stays in dry-run. Add the app registration under Integrations first.</div><% } %>
+  <label class="check"><input type="radio" name="mode" value="dry-run" <%= mode !== 'live' ? 'checked' : '' %>> Dry-run: log only, change nothing (recommended for the pilot)</label><br>
+  <label class="check"><input type="radio" name="mode" value="live" <%= mode === 'live' ? 'checked' : '' %> <%= graphEnabled ? '' : 'disabled' %>> Live: make real changes in Entra ID, Exchange and Intune</label>
+  <div class="field" style="margin-top:10px;max-width:320px"><label>To switch to live, type LIVE</label><input name="confirm" autocomplete="off"></div>
+  <button class="btn btn-primary" type="submit">Save mode</button>
+  <p class="small muted" style="margin-bottom:0">Privileged runbooks started by an agent wait for a second administrator. Catalog runbooks run once the catalog item's approvals are complete. Passwords are revealed once to the requester on the portal and are never emailed or sent in chat.</p>
+</form>
+<div class="card">
+  <h2>Runbooks</h2>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Runbook</th><th>Graph permissions (application)</th><th>Used by catalog</th><th class="num">Runs</th></tr></thead><tbody>
+  <% for (const rb of RUNBOOKS) { %><tr><td><strong><%= rb.name %></strong><% if (rb.privileged) { %> <span class="tag tag-appr">privileged</span><% } %><div class="small muted"><%= rb.description %></div></td>
+    <td class="small"><% for (const p of rb.permissions) { %><code><%= p %></code><br><% } %></td>
+    <td class="small"><% const used = usedBy.filter((u) => u.runbook === rb.id); %><% if (!used.length) { %>—<% } else { for (const u of used) { %><a href="/admin/catalog/<%= u.id %>"><%= u.name %></a><br><% } } %></td>
+    <td class="num small"><%= count(rb.id) %><% if (count(rb.id, 'failed')) { %><div class="muted"><%= count(rb.id, 'failed') %> failed</div><% } %></td></tr><% } %>
+  </tbody></table></div>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

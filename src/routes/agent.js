@@ -1,12 +1,16 @@
 import { Router } from 'express';
+import { formRows } from '../catalog.js';
 import { one, all, run, now } from '../db.js';
 import { requireStaff } from '../auth.js';
 import { upload, saveUploads } from '../upload.js';
 import { searchKb } from '../kb.js';
 import {
   createTicket, getTicket, listTickets, addComment, updateTicket, getConversation, getActivity, findOrCreateRequester,
-  STATUSES, PRIORITIES, TYPES, SOURCES, ticketNumber,
+  STATUSES, PRIORITIES, TYPES, SOURCES, AGENT_SOURCES, ticketNumber,
 } from '../tickets.js';
+import { RUNBOOKS, runsForTicket, automationMode } from '../runbooks.js';
+import { chainFor } from '../approvals.js';
+import { listAssets, listProblems, listChanges, getProblem } from '../itsm.js';
 import { fullReport, dashboardData, parseRange, ticketsCsv, toCsv } from '../reports.js';
 import { draftReply, aiEnabled } from '../chatbot.js';
 import { scheduleForTeam, describeSchedule, isOpen } from '../businessHours.js';
@@ -67,19 +71,19 @@ r.post('/agent/tickets/bulk', (req, res) => {
 });
 
 r.get('/agent/tickets/new', (req, res) => {
-  res.render('agent/new', { title: 'New ticket', agents: agents(), categories: categories(), teams: teams(), PRIORITIES, TYPES, SOURCES, error: null, form: { priority: 'Medium', type: 'Incident', source: 'phone' } });
+  res.render('agent/new', { title: 'New ticket', agents: agents(), categories: categories(), teams: teams(), PRIORITIES, TYPES, SOURCES: AGENT_SOURCES, error: null, form: { priority: 'Medium', type: 'Incident', source: 'phone' } });
 });
 
 r.post('/agent/tickets/new', upload.array('files', 5), (req, res) => {
   const f = req.body;
   const email = String(f.requester_email || '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+$/.test(email) || !String(f.subject || '').trim()) {
-    return res.status(400).render('agent/new', { title: 'New ticket', agents: agents(), categories: categories(), teams: teams(), PRIORITIES, TYPES, SOURCES, error: 'Requester email and subject are required.', form: f });
+    return res.status(400).render('agent/new', { title: 'New ticket', agents: agents(), categories: categories(), teams: teams(), PRIORITIES, TYPES, SOURCES: AGENT_SOURCES, error: 'Requester email and subject are required.', form: f });
   }
   const requester = findOrCreateRequester(email, f.requester_name);
   const t = createTicket({
     subject: f.subject, description: f.description, priority: f.priority, type: f.type, categoryId: f.category_id || null,
-    requesterId: requester.id, assigneeId: f.assignee_id || null, teamId: f.team_id || null, source: SOURCES.includes(f.source) ? f.source : 'agent', actorId: req.user.id,
+    requesterId: requester.id, assigneeId: f.assignee_id || null, teamId: f.team_id || null, source: AGENT_SOURCES.includes(f.source) ? f.source : 'agent', actorId: req.user.id,
   }, { notify: f.notify === 'on' });
   saveUploads(req.files, t.id);
   res.redirect(`/agent/tickets/${t.id}`);
@@ -94,10 +98,15 @@ r.get('/agent/tickets/:id', (req, res) => {
   const suggestions = searchKb(`${t.subject} ${t.description}`, { limit: 3 });
   const canned = all('SELECT * FROM canned_responses ORDER BY title');
   const sched = scheduleForTeam(t.team_id);
+  const problem = t.problem_id ? getProblem(t.problem_id) : null;
   res.render('agent/ticket', {
     title: `${t.number} · ${t.subject}`, t, ...convo, activity, requesterTickets, suggestions, canned, aiEnabled,
     agents: agents(), categories: categories(), teams: teams(), STATUSES, PRIORITIES, TYPES,
     hours: { text: describeSchedule(sched), open: isOpen(sched) },
+    triage: t.triage ? JSON.parse(t.triage) : null, formData: formRows(t),
+    approvals: chainFor('ticket', t.id), runs: runsForTicket(t.id), RUNBOOKS, automationMode: automationMode(),
+    devices: listAssets({ userId: t.requester_id }), problem, problems: listProblems('open'), changes: listChanges({ status: 'open' }),
+    flash: req.query.flash || null, isAdmin: req.user.role === 'admin',
   });
 });
 

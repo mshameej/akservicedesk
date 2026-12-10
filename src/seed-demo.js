@@ -247,6 +247,78 @@ for (const s of ['Projector in boardroom not working', 'Need access to HR system
   count++;
 }
 
+// ---- Digital operations demo: managers, CAB, catalog requests, approvals, automation, ITIL records, assets, alerts
+{
+  const { seedCatalog, listItems, submitRequest } = await import('./catalog.js');
+  const { decide, chainFor } = await import('./approvals.js');
+  const { systemUser } = await import('./runbooks.js');
+  const { saveProblem, saveChange, submitChange, setChangeStatus, syncIntune, ingestAlert } = await import('./itsm.js');
+  const { triageTicket } = await import('./triage.js');
+  const { wire } = await import('./wire.js');
+  seedCatalog(); systemUser(); wire();
+  const [sarah, omar] = agents;
+  run('UPDATE users SET cab_member = 1 WHERE id IN (?, ?)', sarah, omar);
+  run("UPDATE users SET cab_member = 1 WHERE role = 'admin'");
+  for (const [i, r] of requesters.entries()) run('UPDATE users SET manager_id = ?, phone = ? WHERE id = ?', i % 2 ? sarah : omar, `+9665${String(10000000 + i * 7919).slice(0, 8)}`, r);
+  const demoUser = one("SELECT * FROM users WHERE email = 'user@example.com'");
+  run('UPDATE users SET manager_id = ? WHERE id = ?', sarah, demoUser.id);
+  const u = (id) => one('SELECT * FROM users WHERE id = ?', id);
+  const items = Object.fromEntries(listItems().map((i) => [i.name, i]));
+  const answer = (item, overrides = {}) => Object.fromEntries(item.fields.map((f) => [f.key, overrides[f.key] ?? (f.type === 'checkbox' ? 'Yes' : f.options[0] || 'Needed for my role')]));
+  const reqs = [
+    ['Reset my password', requesters[3], null], ['New phone: reset MFA', requesters[5], null],
+    ['Install software', requesters[1], 'approved'], ['Microsoft 365 licence', requesters[2], 'approved'],
+    ['Install software', requesters[4], 'rejected'], ['New laptop or accessory', demoUser.id, null],
+    ['Access to a shared mailbox or folder', requesters[6], null],
+  ];
+  for (const [name, who, outcome] of reqs) {
+    if (!items[name]) continue;
+    const t = submitRequest(items[name], u(who), answer(items[name]), { source: 'catalog' });
+    count++;
+    const a = chainFor('ticket', t.id).find((x) => x.status === 'pending');
+    if (a && outcome) decide(a.id, outcome, u(a.approver_id), outcome === 'rejected' ? 'Please use the standard image instead' : 'Approved', 'web');
+  }
+  for (const t of all("SELECT id FROM tickets WHERE status IN ('New','Open','In Progress') AND triage IS NULL ORDER BY id DESC LIMIT 25")) await triageTicket(t.id);
+
+  const admin = one("SELECT * FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+  const vpnTickets = all("SELECT id FROM tickets WHERE subject LIKE '%VPN%' ORDER BY id DESC LIMIT 4");
+  const prb = saveProblem(null, { title: 'VPN disconnects every 60 minutes', description: 'Repeated VPN drops across Head Office since the gateway update.', priority: 'High',
+    status: 'Known Error', workaround: 'Reconnect, or use the backup gateway profile.', root_cause: 'Idle timeout on the new gateway firmware is 60 minutes.' }, u(sarah));
+  for (const t of vpnTickets) run('UPDATE tickets SET problem_id = ? WHERE id = ?', prb, t.id);
+  saveProblem(null, { title: 'Outlook crashes when opening shared calendars', priority: 'Medium', status: 'Investigating' }, u(omar));
+  const in3 = (d, h) => new Date(Date.now() + d * DAY + h * 3600000).toISOString();
+  const chg = saveChange(null, { title: 'Raise VPN gateway idle timeout to 8 hours', change_type: 'Normal', risk: 'Medium', problem_id: prb,
+    planned_start: in3(3, 2), planned_end: in3(3, 3), impact: 'VPN users reconnect once', implementation_plan: 'Change the idle timeout in the gateway policy; restart the service.',
+    backout_plan: 'Restore the previous policy', test_plan: 'Stay connected for 2 hours from a test laptop' }, u(sarah));
+  submitChange(chg, u(sarah));
+  const chain = chainFor('change', chg).filter((x) => x.status === 'pending');
+  if (chain[0]) decide(chain[0].id, 'approved', u(chain[0].approver_id), 'Low impact, out of hours', 'web');
+  const fw = saveChange(null, { title: 'Core switch firmware upgrade', change_type: 'Normal', risk: 'High', planned_start: in3(9, 20), planned_end: in3(9, 23),
+    implementation_plan: 'Upgrade standby, fail over, upgrade primary', backout_plan: 'Boot previous image' }, u(omar));
+  submitChange(fw, u(omar));
+  const std = saveChange(null, { title: 'Add floor 3 printer to print server', change_type: 'Standard', risk: 'Low', planned_start: in3(1, 1) }, u(sarah));
+  submitChange(std, u(sarah)); setChangeStatus(std, 'Scheduled', u(sarah));
+
+  const models = [['Lenovo', 'ThinkPad T14 Gen 4', 'Windows', '10.0.22631'], ['Dell', 'Latitude 7440', 'Windows', '10.0.22631'], ['Apple', 'MacBook Air M3', 'macOS', '14.5'], ['Apple', 'iPhone 15', 'iOS', '17.5'], ['Samsung', 'Galaxy S24', 'Android', '14']];
+  const devices = [];
+  [...requesters, demoUser.id].forEach((rid, i) => {
+    const email = one('SELECT email FROM users WHERE id = ?', rid).email;
+    for (const m of [models[i % 3], ...(i % 2 ? [models[3 + (i % 4 === 1 ? 0 : 1)]] : [])]) {
+      devices.push({ id: `demo-${rid}-${m[1]}`, deviceName: `${m[2] === 'Windows' ? 'LT' : m[2] === 'macOS' ? 'MB' : 'PH'}-${String(1000 + devices.length)}`, userPrincipalName: email,
+        manufacturer: m[0], model: m[1], operatingSystem: m[2], osVersion: m[3], serialNumber: `SN${100000 + devices.length * 37}`,
+        complianceState: devices.length % 9 === 4 ? 'noncompliant' : 'compliant', lastSyncDateTime: new Date(Date.now() - (devices.length % 7) * 3600000).toISOString() });
+    }
+  });
+  await syncIntune(null, devices);
+  ingestAlert({ data: { essentials: { alertRule: 'ERP application response time > 5s', severity: 'Sev0', monitorCondition: 'Fired', monitoringService: 'Application Insights', alertTargetIDs: ['/erp-prod'] } } });
+  ingestAlert({ data: { essentials: { alertRule: 'Backup job failed: FS01', severity: 'Sev3', monitorCondition: 'Fired', monitoringService: 'Log Analytics', alertTargetIDs: ['/fs01'] } } });
+  ingestAlert({ data: { essentials: { alertRule: 'Backup job failed: FS01', severity: 'Sev3', monitorCondition: 'Resolved', monitoringService: 'Log Analytics', alertTargetIDs: ['/fs01'] } } });
+  run('INSERT INTO report_schedules (name, recipients, frequency, weekday, hour, range_days, active, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+    'Weekly IT operations summary', 'it-leads@example.com', 'weekly', 0, 8, 7, 1, admin.id, now());
+  await new Promise((r) => setTimeout(r, 500)); // let dry-run automation finish
+  console.log('Digital operations demo: catalog requests, approvals, automation runs, a problem, 3 changes, Intune devices and monitoring alerts.');
+}
+
 console.log(`Demo data created: ${agents.length} agents, ${requesters.length + 1} requesters, ${kb.length} articles, ${count} tickets.`);
 console.log(`Sign in as agent  sarah.chen@example.com / ${DEMO_PASSWORD}`);
 console.log(`Sign in as user   user@example.com / ${DEMO_PASSWORD}`);

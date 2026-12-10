@@ -9,6 +9,10 @@ import { knownLocations, routeTeam, scheduleForTeam, describeSchedule, isOpen } 
 import {
   createTicket, getTicket, listTickets, addComment, getConversation, updateTicket, setSatisfaction, PRIORITIES, TYPES,
 } from '../tickets.js';
+import { chainFor } from '../approvals.js';
+import { formRows } from '../catalog.js';
+import { getRunbook } from '../runbooks.js';
+import { activeIncidents } from '../chatbot.js';
 
 const r = Router();
 r.use('/portal', requireLogin);
@@ -25,7 +29,8 @@ r.get('/portal', (req, res) => {
   const teamId = routeTeam(req.user.location, null);
   const sched = scheduleForTeam(teamId);
   const support = sched ? { text: describeSchedule(sched), open: isOpen(sched) } : null;
-  res.render('portal/home', { title: 'Help Centre', recent, counts, popular, categories, support });
+  res.render('portal/home', { title: 'Help Centre', recent, counts, popular, categories, support, incidents: activeIncidents(),
+    catalog: all('SELECT id, name, icon FROM catalog_items WHERE active = 1 ORDER BY sort, name LIMIT 6') });
 });
 
 r.get('/portal/new', (req, res) => {
@@ -71,7 +76,12 @@ r.get('/portal/tickets/:id', (req, res) => {
   const t = getTicket(Number(req.params.id));
   if (!canView(req.user, t)) return res.status(404).render('error', { title: 'Not found', message: 'That request does not exist or you do not have access to it.' });
   const convo = getConversation(t.id);
-  res.render('portal/ticket', { title: `${t.number} · ${t.subject}`, t, ...convo, created: !!req.query.created });
+  const approvals = chainFor('ticket', t.id);
+  const runs = all('SELECT id, runbook, status, secret IS NOT NULL has_secret, secret_expires, finished_at FROM runs WHERE ticket_id = ? ORDER BY id DESC', t.id)
+    .map((x) => ({ ...x, name: getRunbook(x.runbook)?.name || x.runbook }));
+  const formData = formRows(t);
+  res.render('portal/ticket', { title: `${t.number} · ${t.subject}`, t, ...convo, created: !!req.query.created, approvals, runs, formData,
+    mine: t.requester_id === req.user.id });
 });
 
 r.post('/portal/tickets/:id/reply', upload.array('files', 5), (req, res) => {

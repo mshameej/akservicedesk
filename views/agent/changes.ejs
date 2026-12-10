@@ -1,0 +1,18 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Changes &amp; CAB</h1><p class="muted">Standard changes are pre-approved. Normal and emergency changes go to the Change Advisory Board; high-risk normal changes need every member.</p></div>
+  <a class="btn btn-primary" href="/agent/changes/new"><%- h.icon('plus') %> New change</a></div>
+<% if (upcoming.length) { %><div class="card"><div class="card-head"><h2>Change calendar</h2><span class="small muted">Approved, scheduled and in progress</span></div>
+  <div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Change</th><th>Type / risk</th><th>Status</th></tr></thead><tbody>
+  <% for (const c of upcoming) { %><tr><td class="small nowrap"><%= c.planned_start ? h.fmtDate(c.planned_start) : 'Not scheduled' %><%= c.planned_end ? ' → ' + h.fmtDate(c.planned_end) : '' %></td>
+    <td><a href="/agent/changes/<%= c.id %>"><strong><%= c.number %></strong> <%= c.title %></a></td><td class="small"><%= c.change_type %> · <%= c.risk %></td><td><span class="tag"><%= c.status %></span></td></tr><% } %>
+  </tbody></table></div></div><% } %>
+<div class="card">
+  <div class="tabs"><% for (const [k, l] of [['open','Active'],['Awaiting CAB','Awaiting CAB'],['Scheduled','Scheduled'],['Closed','Closed'],['all','All']]) { %><a href="/agent/changes?status=<%= encodeURIComponent(k) %>" class="<%= status === k ? 'active' : '' %>"><%= l %></a><% } %></div>
+  <% if (!rows.length) { %><div class="empty"><%- h.icon('branch', 'empty-icon') %>No changes here.</div><% } else { %>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Change</th><th>Type</th><th>Risk</th><th>Status</th><th>Planned start</th><th>Owner</th></tr></thead><tbody>
+  <% for (const c of rows) { %><tr><td><a href="/agent/changes/<%= c.id %>"><strong><%= c.number %></strong> <%= c.title %></a></td><td class="small"><%= c.change_type %></td>
+    <td><span class="tag <%= c.risk === 'High' ? 'tag-crit' : c.risk === 'Medium' ? 'tag-appr' : '' %>"><%= c.risk %></span></td><td><span class="tag"><%= c.status %></span></td>
+    <td class="small nowrap"><%= c.planned_start ? h.fmtDate(c.planned_start) : '—' %></td><td class="small"><%= c.owner_name || '—' %></td></tr><% } %>
+  </tbody></table></div><% } %>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

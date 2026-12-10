@@ -1,0 +1,38 @@
+<%- include('../partials/head', { area: 'portal' }) %>
+<div class="page-head"><div><div class="muted small"><a href="/portal/catalog">Service catalog</a> / <%= item.name %></div><h1><%= item.name %></h1></div></div>
+<div class="cols">
+  <form class="card" method="post" action="/portal/catalog/<%= item.id %>">
+    <% if (errors.length) { %><div class="alert alert-error"><% for (const e of errors) { %><div><%= e %></div><% } %></div><% } %>
+    <% if (item.description) { %><p class="muted" style="margin-top:0"><%= item.description %></p><% } %>
+    <% for (const f of item.fields) { const name = 'f_' + f.key; const v = form[name] ?? ''; %>
+    <div class="field">
+      <% if (f.type === 'checkbox') { %>
+        <label><input type="checkbox" name="<%= name %>" <%= v === 'on' ? 'checked' : '' %>> <%= f.label %><%= f.required ? ' *' : '' %></label>
+      <% } else { %>
+        <label for="<%= name %>"><%= f.label %><%= f.required ? ' *' : '' %></label>
+        <% if (f.type === 'textarea') { %><textarea id="<%= name %>" name="<%= name %>" <%= f.required ? 'required' : '' %>><%= v %></textarea>
+        <% } else if (f.type === 'select') { %><select id="<%= name %>" name="<%= name %>" <%= f.required ? 'required' : '' %>><option value="">Choose…</option><% for (const o of f.options) { %><option <%= v === o ? 'selected' : '' %>><%= o %></option><% } %></select>
+        <% } else { %><input id="<%= name %>" name="<%= name %>" type="<%= f.type %>" value="<%= v %>" <%= f.required ? 'required' : '' %>><% } %>
+      <% } %>
+    </div>
+    <% } %>
+    <div class="field"><label for="note">Anything else we should know? <span class="muted">(optional)</span></label><textarea id="note" name="note" style="min-height:70px"><%= form.note || '' %></textarea></div>
+    <button class="btn btn-primary" type="submit">Submit request</button>
+  </form>
+  <aside class="card">
+    <h2>What happens next</h2>
+    <ul class="steps">
+      <li><span class="dot">1</span><span>We log your request and email you a reference.</span></li>
+      <% let n = 2; if (item.approval !== 'none') { %>
+      <li><span class="dot pending"><%= n++ %></span><span>Approval: <strong><%= APPROVAL_RULES[item.approval] %></strong><%= item.approver_name ? ' (' + item.approver_name + ')' : '' %>. They get the request by email<%= config.teams?.appId ? ' and in Teams' : '' %>.</span></li>
+      <% } %>
+      <% if (runbook) { %>
+      <li><span class="dot approved"><%= n++ %></span><span><strong>Completed automatically</strong>: <%= runbook.name.toLowerCase() %>. Usually within minutes.</span></li>
+      <% } else { %>
+      <li><span class="dot"><%= n++ %></span><span>The <%= item.team || 'IT' %> team fulfils it and keeps you updated.</span></li>
+      <% } %>
+    </ul>
+    <% if (runbook && runbook.privileged) { %><p class="small muted">If a temporary password is part of the result you reveal it once from your request page. We never send passwords by email, chat or WhatsApp.</p><% } %>
+  </aside>
+</div>
+<%- include('../partials/foot', { area: 'portal' }) %>

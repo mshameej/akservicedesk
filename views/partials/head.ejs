@@ -6,11 +6,14 @@
 <title><%= title ? title + ' · ' : '' %><%= brand.name %> · <%= brand.company %></title>
 <link rel="stylesheet" href="/static/css/app.css">
 <link rel="stylesheet" href="/branding/theme.css?v=<%= brand.version %>">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="<%= brand.accent || '#1a6dd6' %>">
+<link rel="apple-touch-icon" href="/app-icon/192.png">
 <link rel="icon" href="<%= brand.logoUrl || '/branding/mark.svg?v=' + brand.version %>">
 </head>
 <body class="<%= typeof area !== 'undefined' ? 'area-' + area : 'area-plain' %>">
 <% if (typeof area !== 'undefined' && area === 'agent') {
-  const nav = (href, icon, label, active) => `<a href="${href}" class="${active ? 'active' : ''}">${h.icon(icon)}<span>${h.esc(label)}</span></a>`; %>
+  const nav = (href, icon, label, active, badge) => `<a href="${href}" class="${active ? 'active' : ''}">${h.icon(icon)}<span>${h.esc(label)}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</a>`; %>
 <div class="app">
   <aside class="sidebar">
     <a class="brand <%= brand.hasLogo ? 'has-logo' : '' %>" href="/agent">
@@ -22,7 +25,15 @@
       <%- nav('/agent/tickets?view=mine', 'inbox', 'Tickets', path.startsWith('/agent/tickets') && !path.endsWith('/new')) %>
       <%- nav('/agent/tickets/new', 'plus', 'New ticket', path === '/agent/tickets/new') %>
       <%- nav('/agent/kb', 'book', 'Knowledge base', path.startsWith('/agent/kb')) %>
+      <%- nav('/approvals', 'hourglass', 'Approvals', path.startsWith('/approvals'), pendingApprovals) %>
+      <%- nav('/agent/alerts', 'bell', 'Alerts & major incidents', path.startsWith('/agent/alerts')) %>
+      <div class="section">IT operations</div>
+      <%- nav('/agent/problems', 'target', 'Problems', path.startsWith('/agent/problems')) %>
+      <%- nav('/agent/changes', 'branch', 'Changes & CAB', path.startsWith('/agent/changes')) %>
+      <%- nav('/agent/assets', 'cpu', 'Assets', path.startsWith('/agent/assets')) %>
+      <%- nav('/agent/runs', 'bolt', 'Automation runs', path.startsWith('/agent/runs')) %>
       <%- nav('/agent/reports', 'chart', 'Reports', path.startsWith('/agent/reports')) %>
+      <%- nav('/agent/kpis', 'star', 'KPIs', path.startsWith('/agent/kpis')) %>
       <% if (user.role === 'admin') { %>
       <div class="section">Administration</div>
       <%- nav('/admin/users', 'users', 'Users', path.startsWith('/admin/users')) %>
@@ -31,6 +42,11 @@
       <%- nav('/admin/settings', 'sliders', 'Settings & SLA', path.startsWith('/admin/settings')) %>
       <%- nav('/admin/branding', 'palette', 'Branding', path.startsWith('/admin/branding')) %>
       <%- nav('/admin/email', 'mail', 'Email log', path.startsWith('/admin/email')) %>
+      <%- nav('/admin/integrations', 'plug', 'Integrations', path.startsWith('/admin/integrations')) %>
+      <%- nav('/admin/catalog', 'box', 'Service catalog', path.startsWith('/admin/catalog')) %>
+      <%- nav('/admin/automation', 'play', 'Automation', path.startsWith('/admin/automation')) %>
+      <%- nav('/admin/reports', 'mail', 'Scheduled reports', path.startsWith('/admin/reports')) %>
+      <%- nav('/admin/audit', 'shield', 'Audit log', path.startsWith('/admin/audit')) %>
       <% } %>
       <div class="section">Self-service</div>
       <%- nav('/portal', 'external', 'Help Centre', false) %>
@@ -61,11 +77,15 @@
     </a>
     <nav class="topnav">
       <a href="/portal" class="<%= path === '/portal' ? 'active' : '' %>">Home</a>
-      <a href="/portal/new" class="<%= path === '/portal/new' ? 'active' : '' %>">Submit a request</a>
+      <a href="/portal/new" class="<%= path === '/portal/new' ? 'active' : '' %>">Report a problem</a>
+      <a href="/portal/catalog" class="<%= path.startsWith('/portal/catalog') ? 'active' : '' %>">Request something</a>
       <a href="/portal/tickets" class="<%= path.startsWith('/portal/tickets') ? 'active' : '' %>">My requests</a>
       <a href="/portal/kb" class="<%= path.startsWith('/portal/kb') ? 'active' : '' %>">Knowledge base</a>
+      <% if (pendingApprovals) { %><a href="/approvals" class="<%= path.startsWith('/approvals') ? 'active' : '' %>">Approvals<span class="nav-badge"><%= pendingApprovals %></span></a><% } %>
     </nav>
     <div class="usermenu">
+      <button class="btn btn-sm install-btn" id="install-app" type="button"><%- h.icon('plus') %> Install app</button>
+      <button class="icon-btn hidden" id="push-toggle" type="button" title="Turn on notifications" aria-label="Turn on notifications"><%- h.icon('bell') %></button>
       <% if (h.isStaff(user)) { %><a class="btn btn-sm" href="/agent"><%- h.icon('dashboard') %> Agent console</a><% } %>
       <a class="me" href="/profile" title="Your profile"><span class="avatar"><%= h.initials(user.name) %></span><span class="name"><%= user.name %></span></a>
       <form method="post" action="/logout" class="inline-form"><button type="submit" class="icon-btn" title="Sign out" aria-label="Sign out"><%- h.icon('logout') %></button></form>

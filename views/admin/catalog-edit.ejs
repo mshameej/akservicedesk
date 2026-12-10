@@ -1,0 +1,34 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><div class="muted small"><a href="/admin/catalog">Service catalog</a></div><h1><%= title %></h1></div><% if (item.id) { %><a class="btn" href="/portal/catalog/<%= item.id %>" target="_blank">Preview <%- h.icon('external') %></a><% } %></div>
+<form class="card" method="post" action="/admin/catalog<%= item.id ? '/' + item.id : '' %>" style="max-width:920px">
+  <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+  <div class="grid-3">
+    <div class="field"><label>Name</label><input name="name" value="<%= item.name || '' %>" required maxlength="120"></div>
+    <div class="field"><label>Icon</label><select name="icon"><% for (const x of ITEM_ICONS) { %><option <%= item.icon === x ? 'selected' : '' %>><%= x %></option><% } %></select></div>
+    <div class="field"><label>Sort order</label><input name="sort" type="number" value="<%= item.sort ?? 100 %>"></div>
+  </div>
+  <div class="field"><label>Description</label><textarea name="description" style="min-height:60px"><%= item.description || '' %></textarea></div>
+  <div class="grid-3">
+    <div class="field"><label>Category</label><select name="category_id"><option value="">—</option><% for (const c of categories) { %><option value="<%= c.id %>" <%= Number(item.category_id) === c.id ? 'selected' : '' %>><%= c.name %></option><% } %></select></div>
+    <div class="field"><label>Team</label><select name="team_id"><option value="">Route by location</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= Number(item.team_id) === t.id ? 'selected' : '' %>><%= t.name %></option><% } %></select></div>
+    <div class="field"><label>Priority</label><select name="priority"><% for (const p of ['Critical','High','Medium','Low']) { %><option <%= item.priority === p ? 'selected' : '' %>><%= p %></option><% } %></select></div>
+  </div>
+  <div class="field"><label>Form fields</label><textarea name="fields" style="min-height:120px;font-family:ui-monospace,monospace;font-size:13px" placeholder="Software name | text | required&#10;Business reason | textarea | required&#10;Licence | select | required | Power BI Pro, Visio Plan 2"><%= spec %></textarea>
+    <div class="hint">One field per line: <code>Label | type | required/optional | option 1, option 2</code>. Types: <%= FIELD_TYPES.join(', ') %>.</div></div>
+  <div class="grid-2">
+    <div class="field"><label>Approval</label><select name="approval"><% for (const [k, l] of Object.entries(APPROVAL_RULES)) { %><option value="<%= k %>" <%= item.approval === k ? 'selected' : '' %>><%= l %></option><% } %></select>
+      <div class="hint">Manager comes from Entra ID (or Admin › Users). Without a manager, the named approver is used.</div></div>
+    <div class="field"><label>Named approver</label><select name="approver_id"><option value="">—</option><% for (const u of approvers) { %><option value="<%= u.id %>" <%= Number(item.approver_id) === u.id ? 'selected' : '' %>><%= u.name %></option><% } %></select></div>
+  </div>
+  <div class="field"><label>Fulfil with a runbook</label><select name="runbook" id="rb-select"><option value="">No: the team fulfils it by hand</option><% for (const rb of RUNBOOKS) { %><option value="<%= rb.id %>" <%= item.runbook === rb.id ? 'selected' : '' %>><%= rb.name %></option><% } %></select></div>
+  <% for (const rb of RUNBOOKS) { const fixed = rb.params.filter((p) => p.fixed); if (!fixed.length) continue; %>
+  <fieldset class="rb-params" data-runbook="<%= rb.id %>" style="border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin-bottom:14px" <%= item.runbook === rb.id ? '' : 'disabled hidden' %>>
+    <legend class="small"><%= rb.name %> settings</legend>
+    <% for (const p of fixed) { %><div class="field"><label><%= p.label %></label><input name="rp_<%= p.key %>" value="<%= item.runbook === rb.id ? (item.runbook_params[p.key] || '') : '' %>"></div><% } %>
+    <% if (rb.id === 'group_add') { %><label class="check"><input type="checkbox" name="software" <%= item.runbook_params.software ? 'checked' : '' %>> This group deploys software through Intune</label><% } %>
+    <div class="hint">Map answers to values using the exact option text from the form, e.g. <code>Finance share=0b1c…; HR share=7d2e…</code></div>
+  </fieldset><% } %>
+  <label class="check" style="margin-bottom:14px"><input type="checkbox" name="active" <%= item.active ? 'checked' : '' %>> Show in the catalog</label><br>
+  <button class="btn btn-primary" type="submit">Save item</button>
+</form>
+<%- include('../partials/foot', { area: 'agent', scripts: ['/static/js/agent.js'] }) %>

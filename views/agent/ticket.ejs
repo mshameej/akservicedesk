@@ -10,8 +10,33 @@
     <% if (['Resolved','Closed'].includes(t.status)) { %><a class="btn" href="/agent/kb/new?from_ticket=<%= t.id %>">Create KB article</a><% } %>
   </div>
 </div>
+<% if (flash) { %><div class="alert alert-info"><%= flash %></div><% } %>
+<% if (t.major_incident) { %><div class="mi-banner"><%- h.icon('alert') %><span><strong>Major incident.</strong> Shown to employees on the portal and in the assistant. Link related tickets to a problem to close them together.</span></div><% } %>
 <div class="ticket-layout">
   <div>
+    <% if (triage) { %>
+    <div class="card triage" id="triage">
+      <div class="card-head"><h2><%- h.icon('sparkle') %> <%= triage.engine === 'claude' ? 'AI triage' : 'Rule-based triage' %></h2>
+        <span class="small muted"><%= Math.round((triage.confidence || 0) * 100) %>% confidence · <%= h.timeAgo(triage.at) %></span></div>
+      <div class="chips" style="margin-bottom:8px">
+        <span class="tag"><%= triage.category || 'No category' %></span><span class="tag pr-<%= h.slug(triage.priority) %>"><%= triage.priority %></span>
+        <span class="tag"><%= triage.type %></span><% if (triage.team) { %><span class="tag"><%= triage.team %></span><% } %>
+        <span class="tag <%= triage.sentiment === 'negative' ? 'tag-crit' : triage.sentiment === 'positive' ? 'tag-good' : '' %>">sentiment: <%= triage.sentiment %></span>
+      </div>
+      <% if (triage.summary) { %><p class="why" style="margin:0 0 6px"><%= triage.summary %></p><% } %>
+      <p class="why" style="margin:0"><%= triage.applied && triage.applied.length ? 'Applied automatically: ' + triage.applied.join(', ') + '.' : 'Suggestion only; nothing was changed.' %>
+        <% if (t.triage_accepted === 1) { %> <span class="status-ok">Accepted by an agent.</span><% } else if (t.triage_accepted === 0) { %> <span class="muted">Overridden by an agent.</span><% } %></p>
+      <% if (triage.duplicate_of) { %><p class="small" style="margin:8px 0 0"><%- h.icon('alert') %> Possible duplicate of <a href="/agent/tickets/<%= triage.duplicate_of %>">ticket #<%= triage.duplicate_of %></a>.</p><% } %>
+      <% if (triage.cluster && triage.cluster.length >= 2) { %><p class="small" style="margin:6px 0 0"><%= triage.cluster.length %> similar tickets in the last few hours: <% for (const c of triage.cluster) { %><a href="/agent/tickets/<%= c %>">#<%= c %></a> <% } %>· consider declaring a major incident or problem.</p><% } %>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <% if (t.triage_accepted === null || t.triage_accepted === undefined) { %><form method="post" action="/agent/tickets/<%= t.id %>/triage/accept"><button class="btn btn-sm btn-primary" type="submit">Accept suggestion</button></form><% } %>
+        <form method="post" action="/agent/tickets/<%= t.id %>/triage"><button class="btn btn-sm" type="submit"><%- h.icon('refresh') %> Re-run</button></form>
+      </div>
+    </div>
+    <% } else { %>
+    <form class="card" id="triage" method="post" action="/agent/tickets/<%= t.id %>/triage" style="display:flex;justify-content:space-between;align-items:center"><span class="muted small">No triage yet for this ticket.</span><button class="btn btn-sm" type="submit"><%- h.icon('sparkle') %> Triage now</button></form>
+    <% } %>
+    <% if (formData && Object.keys(formData).length) { %><div class="card"><h2>Request form</h2><dl class="form-data"><% for (const [k, v] of Object.entries(formData)) { %><dt><%= k %></dt><dd><%= v %></dd><% } %></dl></div><% } %>
     <div class="thread">
       <div class="msg">
         <div class="msg-head"><span><span class="avatar"><%= t.requester_name[0] %></span><strong><%= t.requester_name %></strong> &lt;<%= t.requester_email %>&gt;</span><span class="muted"><%= h.fmtDate(t.created_at) %></span></div>
@@ -64,6 +89,31 @@
       <div class="field"><label>Assignee</label><select name="assignee_id"><option value="">Unassigned</option><% for (const a of agents) { %><option value="<%= a.id %>" <%= t.assignee_id === a.id ? 'selected' : '' %>><%= a.name %></option><% } %></select></div>
       <button class="btn btn-primary btn-block" type="submit">Update ticket</button>
     </form>
+    <form class="card" method="post" action="/agent/tickets/<%= t.id %>/links">
+      <h2>Links</h2>
+      <div class="field"><label>Problem</label><select name="problem_id"><option value="">—</option><% if (problem && !problems.some((p) => p.id === problem.id)) { %><option value="<%= problem.id %>" selected><%= problem.number %> <%= problem.title %></option><% } %><% for (const p of problems) { %><option value="<%= p.id %>" <%= t.problem_id === p.id ? 'selected' : '' %>><%= p.number %> <%= p.title %></option><% } %></select>
+        <% if (problem) { %><div class="hint"><a href="/agent/problems/<%= problem.id %>">Open <%= problem.number %></a> · <%= problem.status %></div><% } else { %><div class="hint"><a href="/agent/problems/new?from_ticket=<%= t.id %>">Raise a problem from this ticket</a></div><% } %></div>
+      <div class="field"><label>Change</label><select name="change_id"><option value="">—</option><% for (const c of changes) { %><option value="<%= c.id %>" <%= t.change_id === c.id ? 'selected' : '' %>><%= c.number %> <%= c.title %></option><% } %></select>
+        <% if (t.change_id) { %><div class="hint"><a href="/agent/changes/<%= t.change_id %>">Open the change</a></div><% } %></div>
+      <div class="field"><label>Device</label><select name="asset_id"><option value="">—</option><% for (const d of devices) { %><option value="<%= d.id %>" <%= t.asset_id === d.id ? 'selected' : '' %>><%= d.name %><%= d.compliance ? ' · ' + d.compliance : '' %></option><% } %></select>
+        <% if (!devices.length) { %><div class="hint">No devices are registered to the requester.</div><% } %></div>
+      <label class="check" style="margin-bottom:12px"><input type="hidden" name="major_incident" value="0"><input type="checkbox" name="major_incident" value="1" <%= t.major_incident ? 'checked' : '' %>> Major incident</label>
+      <button class="btn btn-block" type="submit">Save links</button>
+    </form>
+    <% if (approvals.length) { %><div class="card"><h2>Approvals</h2><ul class="steps"><% for (const s of approvals) { %>
+      <li><span class="dot <%= s.status %>"><%= s.step %></span><span><strong><%= s.approver_name %></strong> · <%= s.status %><% if (s.decided_at) { %><div class="small muted"><%= h.fmtDate(s.decided_at) %> via <%= s.decided_via %><%= s.comment ? ': ' + s.comment : '' %></div><% } %></span></li><% } %></ul></div><% } %>
+    <div class="card" id="automation">
+      <div class="card-head"><h2><%- h.icon('bolt') %> Automation</h2><span class="tag <%= automationMode === 'live' ? 'tag-crit' : 'tag-auto' %>"><%= automationMode %></span></div>
+      <% for (const r of runs) { %><details class="small" style="margin-bottom:8px"><summary>#<%= r.id %> <%= r.runbook %> · <strong><%= r.status.replace('_', ' ') %></strong> <span class="muted"><%= h.timeAgo(r.created_at) %></span></summary>
+        <% if (r.output) { %><pre class="log"><%= r.output %></pre><% } %></details><% } %>
+      <form method="post" action="/agent/tickets/<%= t.id %>/automation" class="runbook-form">
+        <div class="field"><label for="rb-select">Run a runbook</label><select id="rb-select" name="runbook"><% for (const rb of RUNBOOKS) { %><option value="<%= rb.id %>"><%= rb.name %><%= rb.privileged ? ' (needs 2nd admin)' : '' %></option><% } %></select></div>
+        <% RUNBOOKS.forEach((rb, i) => { %><fieldset class="rb-params" data-runbook="<%= rb.id %>" style="border:0;padding:0;margin:0" <%= i ? 'disabled hidden' : '' %>>
+          <p class="small muted" style="margin-top:0"><%= rb.description %></p>
+          <% for (const p of rb.params) { %><div class="field"><label><%= p.label %></label><input type="text" name="p_<%= p.key %>"></div><% } %></fieldset><% }) %>
+        <button class="btn btn-block" type="submit"><%- h.icon('play') %> <%= automationMode === 'live' ? 'Run' : 'Run (dry-run)' %></button>
+      </form>
+    </div>
     <div class="card">
       <h2>Requester</h2>
       <p style="margin:0"><strong><%= t.requester_name %></strong></p>

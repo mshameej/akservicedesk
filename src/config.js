@@ -53,6 +53,54 @@ export const config = {
     locationField: env.ENTRA_LOCATION_FIELD || 'officeLocation',
   },
 
+  // Microsoft Graph, app-only (client credentials). Used for the service desk mailbox, automation
+  // runbooks and the Intune device sync. Defaults to the Entra sign-in app registration.
+  graph: {
+    tenantId: env.GRAPH_TENANT_ID || env.ENTRA_TENANT_ID || '',
+    clientId: env.GRAPH_CLIENT_ID || env.ENTRA_CLIENT_ID || '',
+    clientSecret: env.GRAPH_CLIENT_SECRET || env.ENTRA_CLIENT_SECRET || '',
+    authority: (env.ENTRA_AUTHORITY || 'https://login.microsoftonline.com').replace(/\/$/, ''),
+    url: (env.ENTRA_GRAPH_URL || 'https://graph.microsoft.com').replace(/\/$/, ''),
+    mailbox: env.GRAPH_MAILBOX || '',                 // e.g. servicedesk@company.com
+    mailPollSeconds: Number(env.GRAPH_MAIL_POLL_SECONDS || 60),
+    intuneSyncHours: Number(env.INTUNE_SYNC_HOURS || 6),
+  },
+  // MAIL_TRANSPORT=graph sends and receives through Exchange Online (Microsoft Graph) instead of SMTP/IMAP.
+  mailTransport: env.MAIL_TRANSPORT || (env.GRAPH_MAILBOX ? 'graph' : 'smtp'),
+
+  // Microsoft Teams bot (Azure Bot Service, single-tenant app registration).
+  teams: {
+    appId: env.TEAMS_BOT_APP_ID || '',
+    appPassword: env.TEAMS_BOT_APP_PASSWORD || '',
+    tenantId: env.TEAMS_BOT_TENANT_ID || env.ENTRA_TENANT_ID || '',
+    alertWebhook: env.TEAMS_ALERT_WEBHOOK_URL || '',   // Teams Workflows webhook for the agents' channel
+  },
+
+  // WhatsApp Business Platform (Cloud API).
+  whatsapp: {
+    token: env.WHATSAPP_TOKEN || '',
+    phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID || '',
+    appSecret: env.WHATSAPP_APP_SECRET || '',
+    verifyToken: env.WHATSAPP_VERIFY_TOKEN || '',
+    apiUrl: (env.WHATSAPP_API_URL || 'https://graph.facebook.com/v21.0').replace(/\/$/, ''),
+    updateTemplate: env.WHATSAPP_UPDATE_TEMPLATE || '',  // approved template for updates after the 24-hour window
+    templateLanguage: env.WHATSAPP_TEMPLATE_LANGUAGE || 'en',
+  },
+
+  // Monitoring alerts (Azure Monitor, Defender, Intune or any tool that can POST JSON).
+  alertWebhookToken: env.ALERT_WEBHOOK_TOKEN || '',
+
+  // Web push for the installable app. Keys are generated and stored automatically when unset.
+  push: {
+    publicKey: env.VAPID_PUBLIC_KEY || '',
+    privateKey: env.VAPID_PRIVATE_KEY || '',
+    subject: env.VAPID_SUBJECT || '',
+  },
+
+  // Automation runbooks start in dry-run (nothing is changed in Microsoft 365) until an admin switches
+  // them to live under Admin > Automation. AUTOMATION_MODE sets the first-run default.
+  automationMode: env.AUTOMATION_MODE === 'live' ? 'live' : 'dry-run',
+
   ai: {
     // The SDK reads ANTHROPIC_API_KEY (or an `ant auth login` profile) itself.
     enabled: (env.AI_ENABLED || 'auto'),

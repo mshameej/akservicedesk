@@ -1,0 +1,20 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Alerts &amp; major incidents</h1><p class="muted">Monitoring alerts open one incident per alert; repeats update it and a clear adds a note. Critical alerts become major incidents.</p></div></div>
+<div class="card">
+  <div class="card-head"><h2>Major incidents in progress</h2></div>
+  <% if (!major.length) { %><div class="empty"><%- h.icon('checkCircle', 'empty-icon') %>No major incidents. All quiet.</div><% } else { %>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Ticket</th><th>Priority</th><th>Status</th><th>Team / assignee</th><th>Opened</th></tr></thead><tbody>
+  <% for (const t of major) { %><tr><td><a href="/agent/tickets/<%= t.id %>"><strong><%= t.number %></strong> <%= t.subject %></a></td><td><span class="badge pr-<%= h.slug(t.priority) %> plain"><%= t.priority %></span></td>
+    <td><span class="badge st-<%= h.slug(t.status) %>"><%= t.status %></span></td><td class="small"><%= t.team || '—' %> · <%= t.assignee_name || 'Unassigned' %></td><td class="small nowrap"><%= h.timeAgo(t.created_at) %></td></tr><% } %>
+  </tbody></table></div><% } %>
+</div>
+<div class="card">
+  <div class="card-head"><h2>Monitoring alerts</h2><a class="small" href="/admin/integrations#alerts">Webhook setup <%- h.icon('arrowRight') %></a></div>
+  <% if (!rows.length) { %><div class="empty">No alerts received yet.</div><% } else { %>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Alert</th><th>Source</th><th>Severity</th><th>State</th><th class="num">Fired</th><th>Ticket</th><th>Last update</th></tr></thead><tbody>
+  <% for (const a of rows) { %><tr><td><strong><%= a.title %></strong></td><td class="small"><%= a.source %></td><td><span class="badge pr-<%= h.slug(a.severity || 'medium') %> plain"><%= a.severity %></span></td>
+    <td><span class="tag <%= a.state === 'firing' ? 'tag-crit' : 'tag-good' %>"><%= a.state %></span></td><td class="num"><%= a.occurrences %>×</td>
+    <td class="small"><% if (a.ticket_id) { %><a href="/agent/tickets/<%= a.ticket_id %>"><%= a.number %></a><% } else { %>—<% } %></td><td class="small nowrap"><%= h.timeAgo(a.updated_at) %></td></tr><% } %>
+  </tbody></table></div><% } %>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

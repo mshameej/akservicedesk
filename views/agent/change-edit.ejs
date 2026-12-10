@@ -1,0 +1,26 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<% const local = (v) => v ? new Date(v).toISOString().slice(0, 16) : ''; %>
+<div class="page-head"><div><div class="muted small"><a href="/agent/changes">Changes</a></div><h1><%= title %></h1></div></div>
+<form class="card" method="post" action="/agent/changes<%= c.id ? '/' + c.id : '' %>" style="max-width:900px">
+  <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+  <div class="field"><label>Title</label><input name="title" value="<%= c.title || '' %>" required maxlength="200"></div>
+  <div class="field"><label>Description and reason</label><textarea name="description"><%= c.description || '' %></textarea></div>
+  <div class="grid-3">
+    <div class="field"><label>Type</label><select name="change_type"><% for (const x of CHANGE_TYPES) { %><option <%= c.change_type === x ? 'selected' : '' %>><%= x %></option><% } %></select><div class="hint">Standard = pre-approved routine change</div></div>
+    <div class="field"><label>Risk</label><select name="risk"><% for (const x of RISKS) { %><option <%= c.risk === x ? 'selected' : '' %>><%= x %></option><% } %></select></div>
+    <div class="field"><label>Owner</label><select name="owner_id"><option value="">Me</option><% for (const a of agents) { %><option value="<%= a.id %>" <%= Number(c.owner_id) === a.id ? 'selected' : '' %>><%= a.name %></option><% } %></select></div>
+  </div>
+  <div class="grid-3">
+    <div class="field"><label>Planned start (UTC)</label><input type="datetime-local" name="planned_start" value="<%= local(c.planned_start) %>"></div>
+    <div class="field"><label>Planned end (UTC)</label><input type="datetime-local" name="planned_end" value="<%= local(c.planned_end) %>"></div>
+    <div class="field"><label>Related problem</label><select name="problem_id"><option value="">—</option><% for (const p of problems) { %><option value="<%= p.id %>" <%= Number(c.problem_id) === p.id ? 'selected' : '' %>><%= p.number %> <%= p.title %></option><% } %></select></div>
+  </div>
+  <div class="field"><label>Impact <span class="muted">(services and users affected, downtime)</span></label><textarea name="impact" style="min-height:60px"><%= c.impact || '' %></textarea></div>
+  <div class="field"><label>Implementation plan</label><textarea name="implementation_plan"><%= c.implementation_plan || '' %></textarea></div>
+  <div class="grid-2">
+    <div class="field"><label>Back-out plan</label><textarea name="backout_plan"><%= c.backout_plan || '' %></textarea></div>
+    <div class="field"><label>Test plan</label><textarea name="test_plan"><%= c.test_plan || '' %></textarea></div>
+  </div>
+  <button class="btn btn-primary" type="submit"><%= c.id ? 'Save change' : 'Create draft' %></button>
+</form>
+<%- include('../partials/foot', { area: 'agent' }) %>

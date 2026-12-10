@@ -9,6 +9,7 @@ import { aiEnabled } from '../chatbot.js';
 import { entraEnabled } from '../entra.js';
 import { config } from '../config.js';
 import { ticketNumber } from '../tickets.js';
+import { audit } from '../audit.js';
 import { brand, saveBranding, saveLogo, removeLogo, brandingStatus } from '../branding.js';
 import {
   WEEKDAYS, isValidTimezone, loadSchedule, isOpen, describeSchedule,
@@ -30,6 +31,7 @@ r.get('/admin/branding', (req, res) => brandingPage(res, { flash: req.query.flas
 r.post('/admin/branding', (req, res) => {
   try {
     saveBranding(req.body);
+    audit(req.user, 'branding.saved', null, null, req);
     res.redirect('/admin/branding?flash=Branding saved');
   } catch (e) { brandingPage(res.status(400), { error: e.message }); }
 });
@@ -39,6 +41,7 @@ r.post('/admin/branding/logo', (req, res) => {
       if (err) throw new Error(err.code === 'LIMIT_FILE_SIZE' ? 'The logo must be 2 MB or smaller.' : err.message);
       if (!req.file) throw new Error('Choose an image file to upload.');
       saveLogo(req.file.buffer);
+      audit(req.user, 'branding.logo', null, `${req.file.size} bytes`, req);
       res.redirect('/admin/branding?flash=Logo updated');
     } catch (e) { brandingPage(res.status(400), { error: e.message }); }
   });
@@ -49,10 +52,17 @@ r.get('/admin/users', (req, res) => {
   const role = ['requester', 'agent', 'admin'].includes(req.query.role) ? req.query.role : null;
   const q = String(req.query.q || '');
   const rows = all(`SELECT u.*, (SELECT COUNT(*) FROM tickets t WHERE t.requester_id = u.id) tickets FROM users u
-     WHERE 1=1 ${role ? 'AND role = ?' : ''} ${q ? 'AND (name LIKE ? OR email LIKE ?)' : ''} ORDER BY role != 'admin', role != 'agent', name LIMIT 500`,
+     WHERE u.is_system = 0 ${role ? 'AND role = ?' : ''} ${q ? 'AND (name LIKE ? OR email LIKE ?)' : ''} ORDER BY role != 'admin', role != 'agent', name LIMIT 500`,
   ...(role ? [role] : []), ...(q ? [`%${q}%`, `%${q}%`] : []));
-  res.render('admin/users', { title: 'Users', rows, role, q, flash: req.query.flash || null, teams: all('SELECT id, name FROM teams ORDER BY name') });
+  res.render('admin/users', { title: 'Users', rows, role, q, flash: req.query.flash || null, teams: all('SELECT id, name FROM teams ORDER BY name'),
+    managerEmail: Object.fromEntries(all('SELECT u.id, m.email FROM users u JOIN users m ON m.id = u.manager_id').map((x) => [x.id, x.email])) });
 });
+
+// Managers approve their team's catalog requests; synced from Entra ID at sign-in, or set here by email.
+const managerIdFor = (email) => {
+  const e = String(email || '').trim().toLowerCase();
+  return e ? one('SELECT id FROM users WHERE email = ? AND is_system = 0', e)?.id || null : null;
+};
 
 r.post('/admin/users', (req, res) => {
   const f = req.body;
@@ -62,8 +72,10 @@ r.post('/admin/users', (req, res) => {
   const password = f.password || crypto.randomBytes(9).toString('base64url');
   const role = ['requester', 'agent', 'admin'].includes(f.role) ? f.role : 'requester';
   const team = f.team_id || (role !== 'requester' ? one('SELECT id FROM teams WHERE is_default = 1')?.id : null) || null;
-  run('INSERT INTO users (name, email, password_hash, role, department, location, team_id, created_at) VALUES (?,?,?,?,?,?,?,?)',
-    String(f.name).trim(), email, hashPassword(password), role, f.department || '', String(f.location || '').trim() || null, team, now());
+  run('INSERT INTO users (name, email, password_hash, role, department, location, team_id, phone, manager_id, cab_member, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+    String(f.name).trim(), email, hashPassword(password), role, f.department || '', String(f.location || '').trim() || null, team,
+    String(f.phone || '').trim() || null, managerIdFor(f.manager_email), f.cab_member === 'on' && role !== 'requester' ? 1 : 0, now());
+  audit(req.user, 'user.created', email, { role }, req);
   res.redirect(`/admin/users?flash=${encodeURIComponent(`User created. ${f.password ? '' : `Temporary password: ${password}`}`)}`);
 });
 
@@ -73,9 +85,15 @@ r.post('/admin/users/:id', (req, res) => {
   if (id === req.user.id && (f.role !== 'admin' || f.active !== 'on')) {
     return res.redirect('/admin/users?flash=You+cannot+remove+your+own+admin+access');
   }
-  run('UPDATE users SET name=?, role=?, department=?, location=?, team_id=?, active=? WHERE id=?', String(f.name || '').trim(),
-    ['requester', 'agent', 'admin'].includes(f.role) ? f.role : 'requester', f.department || '', String(f.location || '').trim() || null,
-    f.team_id || null, f.active === 'on' ? 1 : 0, id);
+  const before = one('SELECT * FROM users WHERE id = ?', id);
+  const role = ['requester', 'agent', 'admin'].includes(f.role) ? f.role : 'requester';
+  const mid = managerIdFor(f.manager_email);
+  const managerId = mid && mid !== id ? mid : null;
+  run('UPDATE users SET name=?, role=?, department=?, location=?, team_id=?, active=?, phone=?, manager_id=?, cab_member=? WHERE id=?', String(f.name || '').trim(),
+    role, f.department || '', String(f.location || '').trim() || null,
+    f.team_id || null, f.active === 'on' ? 1 : 0, String(f.phone || '').trim() || null, managerId, f.cab_member === 'on' && role !== 'requester' ? 1 : 0, id);
+  const diff = ['role', 'active', 'team_id', 'manager_id', 'cab_member'].filter((k) => String(before?.[k] ?? '') !== String(({ role, active: f.active === 'on' ? 1 : 0, team_id: f.team_id || '', manager_id: managerId ?? '', cab_member: f.cab_member === 'on' && role !== 'requester' ? 1 : 0 })[k] ?? ''));
+  audit(req.user, 'user.updated', before?.email, diff.length ? `changed ${diff.join(', ')}` : null, req);
   if (f.active !== 'on') run('DELETE FROM sessions WHERE user_id = ?', id);
   let flash = 'User updated';
   if (f.reset_password === 'on') {
@@ -83,6 +101,7 @@ r.post('/admin/users/:id', (req, res) => {
     run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(pw), id);
     run('DELETE FROM sessions WHERE user_id = ?', id);
     flash = `Password reset. Temporary password: ${pw}`;
+    audit(req.user, 'user.password_reset', before?.email, null, req);
   }
   res.redirect(`/admin/users?flash=${encodeURIComponent(flash)}`);
 });
@@ -107,6 +126,7 @@ r.post('/admin/sla', (req, res) => {
     const resl = Math.max(1, Number(req.body[`${p}_resolution`]) || 0);
     run('UPDATE sla_policies SET response_mins = ?, resolution_mins = ? WHERE priority = ?', Math.round(resp * 60), Math.round(resl * 60), p);
   }
+  audit(req.user, 'sla.saved', null, null, req);
   res.redirect('/admin/settings?flash=SLA+targets+saved+(apply+to+new+tickets+and+priority+changes)');
 });
 
@@ -174,6 +194,7 @@ r.post('/admin/hours', (req, res) => {
   if (v.error) return res.redirect(`/admin/hours?error=${encodeURIComponent(v.error)}`);
   if (one('SELECT 1 FROM schedules WHERE name = ?', v.name)) return res.redirect('/admin/hours?error=A+calendar+with+that+name+exists');
   run('INSERT INTO schedules (name, timezone, work_days, start_time, end_time) VALUES (?,?,?,?,?)', v.name, v.timezone, v.work_days, v.start, v.end);
+  audit(req.user, 'hours.created', v.name, null, req);
   res.redirect('/admin/hours?flash=Calendar+created');
 });
 
@@ -188,6 +209,7 @@ r.post('/admin/hours/:id', (req, res) => {
   const v = readSchedule(req.body);
   if (v.error) return res.redirect(`/admin/hours?error=${encodeURIComponent(v.error)}`);
   run('UPDATE schedules SET name=?, timezone=?, work_days=?, start_time=?, end_time=? WHERE id=?', v.name, v.timezone, v.work_days, v.start, v.end, id);
+  audit(req.user, 'hours.updated', v.name, `${v.work_days} ${v.start}-${v.end} ${v.timezone}`, req);
   res.redirect('/admin/hours?flash=Calendar+saved+(applies+to+new+tickets+and+to+tickets+whose+priority+or+team+changes)');
 });
 
@@ -258,6 +280,7 @@ r.post('/admin/teams/:id', (req, res) => {
     if (members.includes(a.id) && a.team_id !== id) run('UPDATE users SET team_id = ? WHERE id = ?', id, a.id);
     if (!members.includes(a.id) && a.team_id === id) run('UPDATE users SET team_id = ? WHERE id = ?', def && def.id !== id ? def.id : null, a.id);
   }
+  audit(req.user, 'team.updated', team.name, null, req);
   res.redirect(`/admin/teams?flash=Team+saved#team-${id}`);
 });
 

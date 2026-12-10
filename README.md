@@ -2,7 +2,7 @@
 
 ![Live dashboard](docs/screenshots/dashboard.png)
 
-**Nexus** is a self-hosted service desk for receiving, acknowledging and resolving end-user requests through a **web portal**, **email** and an **AI chatbot**, with SLA tracking, an agent console, a knowledge base, and dashboards and reports.
+**Nexus** is a self-hosted service desk for receiving, acknowledging and resolving end-user requests through a **web portal**, **email**, **Microsoft Teams**, **WhatsApp**, an installable **mobile app** and an **AI chatbot**, with a service catalog and approvals, automation runbooks for Microsoft 365, AI triage, problem and change management, an asset register synced from Intune, monitoring alerts, SLA tracking, dashboards, KPIs and scheduled reports.
 
 Built with Node.js 22, Express and SQLite (built into Node), so there is no separate database server to run.
 
@@ -49,6 +49,15 @@ Built with Node.js 22, Express and SQLite (built into Node), so there is no sepa
 - Agent and team performance tables, departments and types
 - Export to CSV (opens in Excel) and Print / Save as PDF
 
+**Digital operations** (see the section below)
+- **Service catalog** with per-item forms, manager / named / two-step approvals, and optional automatic fulfilment
+- **Approvals** from the portal, email link or a Teams card; one rejection stops the chain
+- **Automation runbooks** through Microsoft Graph: password reset (one-time reveal on the portal), MFA reset, group access / software, M365 licence, Intune device sync, new starter, leaver. Dry-run until an admin switches to live; privileged runs started by an agent need a second admin
+- **AI triage** of every new ticket: category, priority, team, sentiment, likely duplicates and clusters (Claude, or rules without a key)
+- **Teams bot** and **WhatsApp** channel using the same virtual agent; **PWA** with push notifications
+- **Problems** (known errors, resolve linked incidents together), **changes** with a CAB and a change calendar, **assets** with Intune sync, **monitoring alerts** that open incidents and **major incidents** announced on the portal and in chat
+- **KPI page** for the programme targets, **scheduled report emails**, **audit log** with CSV export, and a **ServiceDesk Plus history loader**
+
 **Administration**: users and roles (requester / agent / admin), teams and regions, business-hours calendars and holidays, categories and routing, SLA targets, canned responses, and an email log with an inbound-email simulator.
 
 ## Screenshots
@@ -56,6 +65,12 @@ Built with Node.js 22, Express and SQLite (built into Node), so there is no sepa
 | Sign-in | Help Centre |
 |---|---|
 | ![Sign-in](docs/screenshots/login.png) | ![Help Centre](docs/screenshots/portal.png) |
+| **Service catalog** | **Approval** |
+| ![Catalog](docs/screenshots/ops-portal-catalog.png) | ![Approval](docs/screenshots/ops-approval.png) |
+| **Digital operations KPIs** | **Assets (Intune)** |
+| ![KPIs](docs/screenshots/ops-kpis.png) | ![Assets](docs/screenshots/ops-assets.png) |
+| **Changes & CAB** | **Integrations** |
+| ![Changes](docs/screenshots/ops-changes.png) | ![Integrations](docs/screenshots/ops-integrations.png) |
 | **Teams & regions** | **Business hours** |
 | ![Teams](docs/screenshots/teams.png) | ![Business hours](docs/screenshots/hours.png) |
 
@@ -154,6 +169,49 @@ Set `ANTHROPIC_API_KEY` (from https://console.anthropic.com). The chatbot then u
 
 Agents get a **✨ Draft with AI** button on tickets that writes a suggested reply plus a one-line summary for the agent to review.
 
+### Digital operations
+
+All of these work out of the box in a safe mode and switch on as you add credentials. **Admin → Integrations** shows what is connected and the URLs to register.
+
+**One app registration for Microsoft Graph.** Use the Entra sign-in app or a separate one (`GRAPH_*`), add a client secret, grant these **application** permissions and give admin consent. Only add what you use:
+
+| Feature | Graph application permissions |
+|---|---|
+| Service desk mailbox (`GRAPH_MAILBOX`) | `Mail.ReadWrite`, `Mail.Send` (limit to the one mailbox with an Exchange application access policy) |
+| Users and managers | `User.Read.All` |
+| Password reset runbook | `User-PasswordProfile.ReadWrite.All`, `User.RevokeSessions.All` |
+| MFA reset runbook | `UserAuthenticationMethod.ReadWrite.All` |
+| Group access / software runbook | `GroupMember.ReadWrite.All`, `Group.Read.All` |
+| Licence runbook | `LicenseAssignment.ReadWrite.All`, `Organization.Read.All` |
+| New starter / leaver | `User.ReadWrite.All`, `User.EnableDisableAccount.All` (and the above) |
+| Intune assets and device sync | `DeviceManagementManagedDevices.Read.All`, `DeviceManagementManagedDevices.PrivilegedOperations.All` |
+
+Password changes by an app also need the app's service principal to hold the **User Administrator** (or Helpdesk Administrator) directory role. Use **Test connection and permissions** on the Integrations page to check.
+
+**Automation safety.** Runbooks run in **dry-run** (they log what they would do) until Graph is configured and an admin types `LIVE` under **Admin → Automation**. Catalog runbooks run once the item's approvals are complete; a privileged runbook started by an agent waits for a second administrator. Temporary passwords are shown once on the requester's portal page for 24 hours and are never sent by email, Teams or WhatsApp. Everything is recorded in **Admin → Audit log**.
+
+**Service catalog.** Eight starter items are created on first run (password reset, MFA reset, software, shared mailbox access, licence, new starter, leaver, hardware). Edit them under **Admin → Service catalog**: form fields are one per line (`Label | type | required | options`), approval can be the requester's manager (from Entra ID, or set under Users), a named approver, or both in sequence. For "group per option" items, map answers to group IDs, e.g. `Finance share=<group id>; HR share=<group id>`.
+
+**Microsoft Teams.** Create an **Azure Bot** (single tenant) using an app registration, set `TEAMS_BOT_APP_ID`, `TEAMS_BOT_APP_PASSWORD` and the messaging endpoint `https://<host>/api/teams/messages`, then download the app package from **Admin → Integrations** and upload it in the Teams admin centre. Employees chat with the virtual agent, get ticket updates, and approvers approve or reject from an Adaptive Card. For agent alerts (critical tickets, SLA breaches, monitoring), create a Teams Workflows "post to a channel when a webhook request is received" flow and put its URL in `TEAMS_ALERT_WEBHOOK_URL`.
+
+**WhatsApp.** In a Meta Business app with the WhatsApp product, set `WHATSAPP_TOKEN` (a system-user token), `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET` and a `WHATSAPP_VERIFY_TOKEN` of your choice; register `https://<host>/api/whatsapp/webhook` and subscribe to `messages`. People are recognised by the mobile number on their profile (from Entra ID or **Admin → Users**); unknown numbers are asked to use the portal. Updates more than 24 hours after a user's last message need an approved template (`WHATSAPP_UPDATE_TEMPLATE`, one body parameter).
+
+**Mobile app.** The portal installs as an app ("Install app" in the browser or Add to Home Screen). Tap the bell to turn on push notifications. Push keys are generated automatically.
+
+**Monitoring.** Set `ALERT_WEBHOOK_TOKEN` and add `https://<host>/inbound/alerts?token=<token>` as a webhook in an Azure Monitor action group (enable the common alert schema), or post any JSON with `title`, `severity` and `status`. Each alert opens one incident; repeats update it, a clear adds a note, and critical alerts become **major incidents**, shown as a banner on the portal and mentioned by the virtual agent.
+
+**KPIs and reports.** **KPIs** in the agent console measures the programme targets (self-resolution, automated fulfilment, SLA, MTTR against a baseline, CSAT, digital-channel share, triage accuracy). Record your ServiceDesk Plus baselines there before go-live. **Admin → Scheduled reports** emails a daily, weekly or monthly summary.
+
+**Migrating from ServiceDesk Plus.** Load history so reports and KPIs have a baseline. Imports keep original dates, status and notes, send no emails, and can be re-run safely:
+
+```bash
+npm run migrate:sdp -- --csv requests.csv --dry-run
+```
+
+```bash
+SDP_BASE_URL=https://sdpondemand.manageengine.com/app/<portal>/api/v3 SDP_TOKEN=<token> npm run migrate:sdp -- --since 2024-01-01
+```
+
 ### Deployment
 
 ```bash
@@ -168,6 +226,8 @@ Data (database and attachments) lives in `./data`; back up that folder. Put the 
 - Requesters can only see their own tickets and never see internal notes or their attachments; attachments are served only to authorised users, and executable file types are rejected.
 - CSV exports neutralise spreadsheet formulas.
 - Microsoft Entra ID sign-in uses the authorization-code flow with PKCE and a client secret; see the section above.
+- Teams requests are verified against the Bot Framework signing keys, audience and service URL; WhatsApp webhooks against the app secret's HMAC signature; the alert webhook needs its token.
+- Automation is dry-run by default, privileged runs need a second admin, temporary passwords are revealed once and expire after 24 hours, and an audit log records sign-ins, approvals, automation and configuration changes.
 
 ## Project layout
 
@@ -185,6 +245,19 @@ src/
   chatbot.js       virtual agent (Claude + tools, rule-based fallback), AI reply drafts
   reports.js       KPI and report queries, CSV export
   kb.js            knowledge-base search
+  graph.js         Microsoft Graph app-only client (mail, directory, Intune)
+  catalog.js       service catalog and request submission
+  approvals.js     approval chains (catalog, CAB, privileged automation)
+  runbooks.js      automation runbooks, dry-run / live, one-time secrets
+  triage.js        AI and rule-based triage, duplicates and clusters
+  itsm.js          problems, changes, assets + Intune sync, monitoring alerts
+  teams.js         Teams bot (Bot Framework), Adaptive Cards, app package
+  whatsapp.js      WhatsApp Cloud API channel
+  push.js          web push for the installable app
+  wire.js          event wiring: notifications across channels, SLA alerts
+  reportJobs.js    scheduled report emails
+  migrate.js       ServiceDesk Plus import (scripts/migrate-sdp.js)
+  audit.js         audit log
   routes/          auth, portal, agent, admin pages
 views/             EJS templates
 public/            CSS and browser scripts (chat widget, charts)

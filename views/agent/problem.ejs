@@ -1,0 +1,34 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><div class="muted small"><a href="/agent/problems">Problems</a> / <%= p.number %></div><h1><%= p.title %></h1>
+  <div><span class="tag"><%= p.status %></span> <span class="badge pr-<%= h.slug(p.priority) %> plain"><%= p.priority %></span> <span class="small muted">Owner <%= p.owner_name || '—' %> · opened <%= h.fmtDate(p.created_at) %></span></div></div>
+  <a class="btn" href="/agent/changes/new?problem=<%= p.id %>"><%- h.icon('branch') %> Raise a change</a></div>
+<% if (flash) { %><div class="alert alert-info"><%= flash %></div><% } %>
+<div class="ticket-layout">
+  <form class="card" method="post" action="/agent/problems/<%= p.id %>">
+    <div class="field"><label>Title</label><input name="title" value="<%= p.title %>" required maxlength="200"></div>
+    <div class="field"><label>Description</label><textarea name="description"><%= p.description %></textarea></div>
+    <div class="grid-3">
+      <div class="field"><label>Status</label><select name="status"><% for (const x of PROBLEM_STATUSES) { %><option <%= p.status === x ? 'selected' : '' %>><%= x %></option><% } %></select></div>
+      <div class="field"><label>Priority</label><select name="priority"><% for (const x of PRIORITIES) { %><option <%= p.priority === x ? 'selected' : '' %>><%= x %></option><% } %></select></div>
+      <div class="field"><label>Owner</label><select name="owner_id"><% for (const a of agents) { %><option value="<%= a.id %>" <%= p.owner_id === a.id ? 'selected' : '' %>><%= a.name %></option><% } %></select></div>
+    </div>
+    <div class="field"><label>Category</label><select name="category_id"><option value="">—</option><% for (const c of categories) { %><option value="<%= c.id %>" <%= p.category_id === c.id ? 'selected' : '' %>><%= c.name %></option><% } %></select></div>
+    <div class="field"><label>Root cause</label><textarea name="root_cause" style="min-height:70px"><%= p.root_cause || '' %></textarea></div>
+    <div class="field"><label>Workaround</label><textarea name="workaround" style="min-height:70px"><%= p.workaround || '' %></textarea><div class="hint">Set the status to Known Error once a workaround is published.</div></div>
+    <div class="field"><label>Resolution</label><textarea name="resolution" style="min-height:70px"><%= p.resolution || '' %></textarea></div>
+    <fieldset class="card" style="background:var(--muted-bg);box-shadow:none">
+      <label class="check"><input type="checkbox" name="resolve_incidents"> When saved as Resolved or Closed, resolve the <%= incidents.filter((t) => !['Resolved','Closed'].includes(t.status)).length %> open linked incident(s)</label>
+      <div class="field" style="margin:8px 0 0"><textarea name="incident_message" placeholder="Message to each requester (optional)" style="min-height:60px"></textarea></div>
+    </fieldset>
+    <button class="btn btn-primary" type="submit">Save problem</button>
+  </form>
+  <aside>
+    <div class="card"><h2>Linked incidents (<%= incidents.length %>)</h2>
+      <% if (!incidents.length) { %><p class="muted small">None yet.</p><% } else { %><ul class="list-plain small"><% for (const t of incidents) { %><li><a href="/agent/tickets/<%= t.id %>"><%= t.number %></a> <%= t.subject %> <span class="badge st-<%= h.slug(t.status) %>"><%= t.status %></span></li><% } %></ul><% } %>
+      <form method="post" action="/agent/problems/<%= p.id %>/link" style="display:flex;gap:6px;margin-top:10px"><input name="ticket" placeholder="<%= config.ticketPrefix %>-1234" aria-label="Ticket number"><button class="btn btn-sm" type="submit">Link</button></form>
+    </div>
+    <% if (changes.length) { %><div class="card"><h2>Changes</h2><ul class="list-plain small"><% for (const c of changes) { %><li><a href="/agent/changes/<%= c.id %>"><%= c.number %></a> <%= c.title %> · <%= c.status %></li><% } %></ul></div><% } %>
+    <div class="card"><h2>History</h2><ul class="timeline"><% for (const a of activity) { %><li><strong><%= a.actor_name || 'System' %></strong> <%= a.action %><%= a.detail ? ': ' + a.detail : '' %><div class="muted"><%= h.fmtDate(a.created_at) %></div></li><% } %></ul></div>
+  </aside>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>
