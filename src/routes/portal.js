@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { requireLogin, isStaff } from '../auth.js';
 import { upload, saveUploads } from '../upload.js';
 import { searchKb } from '../kb.js';
+import { knownLocations } from '../businessHours.js';
 import {
   createTicket, getTicket, listTickets, addComment, getConversation, updateTicket, setSatisfaction, PRIORITIES, TYPES,
 } from '../tickets.js';
@@ -26,7 +27,7 @@ r.get('/portal', (req, res) => {
 r.get('/portal/new', (req, res) => {
   const categories = all('SELECT * FROM categories ORDER BY name');
   res.render('portal/new', {
-    title: 'Submit a request', categories, PRIORITIES, TYPES, error: null,
+    title: 'Submit a request', categories, PRIORITIES, TYPES, error: null, locations: knownLocations(),
     form: { category_id: req.query.category || '', type: req.query.type || 'Incident', priority: 'Medium' },
   });
 });
@@ -36,8 +37,13 @@ r.post('/portal/new', upload.array('files', 5), (req, res) => {
   if (!String(form.subject || '').trim() || !String(form.description || '').trim()) {
     const categories = all('SELECT * FROM categories ORDER BY name');
     return res.status(400).render('portal/new', {
-      title: 'Submit a request', categories, PRIORITIES, TYPES, form, error: 'Please give your request a subject and a description.',
+      title: 'Submit a request', categories, PRIORITIES, TYPES, form, locations: knownLocations(), error: 'Please give your request a subject and a description.',
     });
+  }
+  // The requester's office decides which regional team (and business hours) handle the request.
+  if (typeof form.location === 'string') {
+    const loc = form.location.trim().slice(0, 100) || null;
+    if (loc !== (req.user.location || null)) run('UPDATE users SET location = ? WHERE id = ?', loc, req.user.id);
   }
   // Requesters may not self-select Critical; it is reserved for agents to set.
   const priority = form.priority === 'Critical' && !isStaff(req.user) ? 'High' : form.priority;

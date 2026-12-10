@@ -1,3 +1,12 @@
+import { displayTimezone } from './businessHours.js';
+
+// Dates are shown in the default team's calendar time zone (refreshed every minute).
+let tzCache = { tz: 'UTC', at: 0 };
+const tz = () => {
+  if (Date.now() - tzCache.at > 60000) tzCache = { tz: process.env.TZ_DISPLAY || displayTimezone(), at: Date.now() };
+  return tzCache.tz;
+};
+
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Minimal, safe Markdown → HTML (escape first, then apply a small set of rules).
@@ -49,7 +58,7 @@ export const nl2br = (s) => esc(s).replace(/\n/g, '<br>');
 export function fmtDate(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
-  return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: process.env.TZ_DISPLAY || 'UTC' });
+  return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: tz() });
 }
 
 export function fmtDay(iso) {

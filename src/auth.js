@@ -52,6 +52,7 @@ export function loadUser(req, res, next) {
       `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token = ? AND s.expires_at > ? AND u.active = 1`, token, now());
     if (row) {
+      row.has_password = !!row.password_hash;
       delete row.password_hash;
       req.user = row;
       req.sessionToken = token;

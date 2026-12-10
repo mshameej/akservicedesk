@@ -1,4 +1,5 @@
 import { one, all, now } from './db.js';
+import { displayTimezone, zonedParts, scheduleForTeam, describeSchedule } from './businessHours.js';
 
 // Normalise a date range: from/to are YYYY-MM-DD (inclusive). Defaults: last 30 days.
 export function parseRange(q = {}) {
@@ -113,14 +114,36 @@ export function slaByPriority({ fromIso, toIso }) {
   });
 }
 
-// Created tickets by weekday (rows) × hour of day (cols), UTC.
+// Created tickets by weekday (rows, Sunday first) × hour of day (cols), in the head-office time zone.
 export function heatmap({ fromIso, toIso }) {
+  const tz = displayTimezone();
   const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
-  for (const r of all(`SELECT CAST(strftime('%w', created_at) AS INT) dow, CAST(strftime('%H', created_at) AS INT) h, COUNT(*) n
-      FROM tickets WHERE created_at BETWEEN ? AND ? GROUP BY dow, h`, fromIso, toIso)) {
-    grid[(r.dow + 6) % 7][r.h] = r.n; // Monday first
+  for (const r of all('SELECT created_at FROM tickets WHERE created_at BETWEEN ? AND ?', fromIso, toIso)) {
+    const p = zonedParts(new Date(r.created_at).getTime(), tz);
+    grid[p.wd][p.h]++;
   }
-  return grid;
+  return { grid, timezone: tz };
+}
+
+export function teamPerformance({ fromIso, toIso }) {
+  return all(`SELECT tm.id, tm.name, tm.schedule_id,
+      (SELECT COUNT(*) FROM tickets t WHERE t.team_id = tm.id AND t.created_at BETWEEN ?1 AND ?2) created,
+      (SELECT COUNT(*) FROM tickets t WHERE t.team_id = tm.id AND t.resolved_at BETWEEN ?1 AND ?2) resolved,
+      (SELECT COUNT(*) FROM tickets t WHERE t.team_id = tm.id AND t.status IN ('New','Open','In Progress','Pending')) open_now,
+      (SELECT 100.0 * SUM(t.first_response_at <= t.response_due) / COUNT(*) FROM tickets t
+         WHERE t.team_id = tm.id AND t.first_response_at IS NOT NULL AND t.created_at BETWEEN ?1 AND ?2) resp_sla,
+      (SELECT 100.0 * SUM(t.resolved_at <= t.resolution_due) / COUNT(*) FROM tickets t
+         WHERE t.team_id = tm.id AND t.resolved_at BETWEEN ?1 AND ?2) res_sla,
+      (SELECT AVG((julianday(t.resolved_at) - julianday(t.created_at)) * 24) FROM tickets t
+         WHERE t.team_id = tm.id AND t.resolved_at BETWEEN ?1 AND ?2) avg_res_hours,
+      (SELECT AVG(t.satisfaction) FROM tickets t WHERE t.team_id = tm.id AND t.satisfaction IS NOT NULL
+         AND t.resolved_at BETWEEN ?1 AND ?2) csat,
+      (SELECT COUNT(*) FROM users u WHERE u.team_id = tm.id AND u.active = 1 AND u.role IN ('agent','admin')) members
+    FROM teams tm ORDER BY tm.is_default DESC, tm.name`, fromIso, toIso)
+    .map(({ schedule_id: sid, ...r }) => ({
+      ...r, hours: describeSchedule(scheduleForTeam(r.id)),
+      resp_sla: round1(r.resp_sla), res_sla: round1(r.res_sla), avg_res_hours: round1(r.avg_res_hours), csat: round1(r.csat),
+    }));
 }
 
 export function fullReport(q) {
@@ -128,7 +151,7 @@ export function fullReport(q) {
   return {
     range: { from: range.from, to: range.to },
     kpis: kpis(range), trend: trend(range), ...breakdowns(range),
-    aging: backlogAging(), agents: agentPerformance(range), slaByPriority: slaByPriority(range), heatmap: heatmap(range),
+    aging: backlogAging(), agents: agentPerformance(range), teams: teamPerformance(range), slaByPriority: slaByPriority(range), heatmap: heatmap(range),
   };
 }
 

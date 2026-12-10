@@ -1,6 +1,7 @@
 import { db, one, all, run, now, tx } from './db.js';
 import { config } from './config.js';
 import { sendMail, renderEmail } from './mailer.js';
+import { addBusinessMinutes, scheduleForTeam, routeTeam } from './businessHours.js';
 
 export const STATUSES = ['New', 'Open', 'In Progress', 'Pending', 'Resolved', 'Closed'];
 export const OPEN_STATUSES = ['New', 'Open', 'In Progress', 'Pending'];
@@ -15,12 +16,15 @@ export function parseTicketNumber(str) {
   return m ? Number(m[1]) - NUMBER_OFFSET : null;
 }
 
-const addMinutes = (iso, mins) => new Date(new Date(iso).getTime() + mins * 60000).toISOString();
-
-export function slaDue(priority, fromIso) {
+// SLA targets are measured in working minutes on the ticket team's business-hours calendar.
+export function slaDue(priority, fromIso, teamId = null) {
   const p = one('SELECT * FROM sla_policies WHERE priority = ?', priority);
   if (!p) return { response_due: null, resolution_due: null };
-  return { response_due: addMinutes(fromIso, p.response_mins), resolution_due: addMinutes(fromIso, p.resolution_mins) };
+  const schedule = scheduleForTeam(teamId);
+  return {
+    response_due: addBusinessMinutes(fromIso, p.response_mins, schedule),
+    resolution_due: addBusinessMinutes(fromIso, p.resolution_mins, schedule),
+  };
 }
 
 // Returns {state, label} for response and resolution SLA targets.
@@ -54,8 +58,10 @@ export function fmtDur(ms) {
 
 const TICKET_SELECT = `
   SELECT t.*, c.name AS category, r.name AS requester_name, r.email AS requester_email,
-         r.department AS requester_department, a.name AS assignee_name, a.email AS assignee_email
+         r.department AS requester_department, r.location AS requester_location,
+         a.name AS assignee_name, a.email AS assignee_email, tm.name AS team
   FROM tickets t
+  LEFT JOIN teams tm ON tm.id = t.team_id
   LEFT JOIN categories c ON c.id = t.category_id
   JOIN users r ON r.id = t.requester_id
   LEFT JOIN users a ON a.id = t.assignee_id`;
@@ -72,6 +78,7 @@ export function listTickets(filters = {}, { limit = 50, offset = 0, order = 't.u
   else if (filters.assigneeId) { where.push('t.assignee_id = ?'); params.push(Number(filters.assigneeId)); }
   if (filters.status === 'open') where.push(`t.status IN (${OPEN_STATUSES.map(() => '?').join(',')})`), params.push(...OPEN_STATUSES);
   else if (filters.status) { where.push('t.status = ?'); params.push(filters.status); }
+  if (filters.teamId) { where.push('t.team_id = ?'); params.push(Number(filters.teamId)); }
   if (filters.priority) { where.push('t.priority = ?'); params.push(filters.priority); }
   if (filters.categoryId) { where.push('t.category_id = ?'); params.push(Number(filters.categoryId)); }
   if (filters.source) { where.push('t.source = ?'); params.push(filters.source); }
@@ -105,18 +112,21 @@ export function logActivity(ticketId, actorId, action, detail = null, at = now()
   run('INSERT INTO activity (ticket_id, actor_id, action, detail, created_at) VALUES (?,?,?,?,?)', ticketId, actorId, action, detail, at);
 }
 
-// Picks the active agent with the fewest open tickets (simple load balancing).
-function pickAssignee(categoryId) {
+// Picks an assignee: the category's default owner if they are in the ticket's team,
+// otherwise the team member with the fewest open tickets (round-robin on ties).
+// Falls back to all agents when the team has no active members.
+function pickAssignee(categoryId, teamId) {
   if (categoryId) {
-    const c = one(`SELECT c.default_assignee_id AS id FROM categories c JOIN users u ON u.id = c.default_assignee_id
+    const c = one(`SELECT c.default_assignee_id AS id, u.team_id FROM categories c JOIN users u ON u.id = c.default_assignee_id
                    WHERE c.id = ? AND u.active = 1`, categoryId);
-    if (c?.id) return c.id;
+    if (c?.id && (!teamId || c.team_id === teamId)) return c.id;
   }
-  const r = one(`SELECT u.id, (SELECT COUNT(*) FROM tickets t WHERE t.assignee_id = u.id
+  const leastLoaded = (teamFilter, ...p) => one(`SELECT u.id, (SELECT COUNT(*) FROM tickets t WHERE t.assignee_id = u.id
                    AND t.status IN ('New','Open','In Progress','Pending')) AS load
-                 FROM users u WHERE u.role IN ('agent','admin') AND u.active = 1
+                 FROM users u WHERE u.role IN ('agent','admin') AND u.active = 1 ${teamFilter}
                  ORDER BY (u.role = 'admin'), load,
-                   COALESCE((SELECT MAX(t.created_at) FROM tickets t WHERE t.assignee_id = u.id), '') ASC, u.id LIMIT 1`);
+                   COALESCE((SELECT MAX(t.created_at) FROM tickets t WHERE t.assignee_id = u.id), '') ASC, u.id LIMIT 1`, ...p);
+  const r = (teamId && leastLoaded('AND u.team_id = ?', teamId)) || leastLoaded('');
   return r?.id ?? null;
 }
 
@@ -127,15 +137,17 @@ export function createTicket(input, { notify = true, autoAssign = true } = {}) {
   const categoryId = input.categoryId ? Number(input.categoryId) : null;
   const subject = String(input.subject || '').trim().slice(0, 200) || '(no subject)';
   const description = String(input.description || '').trim() || '(no description)';
-  const assigneeId = input.assigneeId ? Number(input.assigneeId) : (autoAssign ? pickAssignee(categoryId) : null);
-  const due = slaDue(priority, at);
+  const requester = one('SELECT location FROM users WHERE id = ?', input.requesterId);
+  const teamId = input.teamId ? Number(input.teamId) : routeTeam(requester?.location, categoryId);
+  const assigneeId = input.assigneeId ? Number(input.assigneeId) : (autoAssign ? pickAssignee(categoryId, teamId) : null);
+  const due = slaDue(priority, at, teamId);
 
   const id = tx(() => {
     const r = run(`INSERT INTO tickets (subject, description, status, priority, type, category_id, requester_id, assignee_id,
-                    source, created_at, updated_at, response_due, resolution_due, email_message_id)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                    source, created_at, updated_at, response_due, resolution_due, email_message_id, team_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       subject, description, 'New', priority, type, categoryId, input.requesterId, assigneeId,
-      input.source || 'portal', at, at, due.response_due, due.resolution_due, input.emailMessageId || null);
+      input.source || 'portal', at, at, due.response_due, due.resolution_due, input.emailMessageId || null, teamId);
     const tid = Number(r.lastInsertRowid);
     logActivity(tid, input.actorId ?? input.requesterId, 'created', `via ${input.source || 'portal'}`, at);
     if (assigneeId) {
@@ -219,7 +231,7 @@ export function addComment({ ticketId, authorId, body, isInternal = false, sourc
   return commentId;
 }
 
-const EDITABLE = ['status', 'priority', 'type', 'category_id', 'assignee_id', 'subject'];
+const EDITABLE = ['status', 'priority', 'type', 'category_id', 'team_id', 'assignee_id', 'subject'];
 
 export function updateTicket(id, changes, actorId, { notify = true, at = now() } = {}) {
   const t0 = getTicket(id);
@@ -240,6 +252,20 @@ export function updateTicket(id, changes, actorId, { notify = true, at = now() }
   }
   if (!sets.length) return t0;
 
+  // Moving a ticket to another team: hand it to someone in that team unless an assignee was chosen.
+  const teamChanged = log.some(([k]) => k === 'team_id');
+  if (teamChanged && !log.some(([k]) => k === 'assignee_id')) {
+    const newTeam = changes.team_id ? Number(changes.team_id) : null;
+    const current = t0.assignee_id ? one('SELECT team_id FROM users WHERE id = ?', t0.assignee_id) : null;
+    if (newTeam && current?.team_id !== newTeam) {
+      const a = pickAssignee(null, newTeam);
+      if (a && a !== t0.assignee_id) {
+        sets.push('assignee_id = ?'); params.push(a);
+        log.push(['assignee_id', t0.assignee_id, a]);
+      }
+    }
+  }
+
   const newStatus = changes.status && changes.status !== t0.status ? changes.status : null;
   if (newStatus === 'Resolved') { sets.push('resolved_at = ?'); params.push(at); }
   if (newStatus === 'Closed') {
@@ -247,8 +273,10 @@ export function updateTicket(id, changes, actorId, { notify = true, at = now() }
     if (!t0.resolved_at) { sets.push('resolved_at = ?'); params.push(at); }
   }
   if (newStatus && OPEN_STATUSES.includes(newStatus)) sets.push('resolved_at = NULL', 'closed_at = NULL');
-  if (changes.priority && changes.priority !== t0.priority && PRIORITIES.includes(changes.priority)) {
-    const due = slaDue(changes.priority, t0.created_at);
+  const priorityChanged = changes.priority && changes.priority !== t0.priority && PRIORITIES.includes(changes.priority);
+  if (priorityChanged || teamChanged) {
+    const due = slaDue(priorityChanged ? changes.priority : t0.priority, t0.created_at,
+      teamChanged ? (changes.team_id ? Number(changes.team_id) : null) : t0.team_id);
     sets.push('response_due = ?', 'resolution_due = ?'); params.push(due.response_due, due.resolution_due);
   }
   sets.push('updated_at = ?'); params.push(at);
@@ -259,6 +287,9 @@ export function updateTicket(id, changes, actorId, { notify = true, at = now() }
       if (key === 'assignee_id') {
         const name = to ? one('SELECT name FROM users WHERE id = ?', to)?.name : 'Unassigned';
         logActivity(id, actorId, 'assigned', `Assigned to ${name}`, at);
+      } else if (key === 'team_id') {
+        const name = to ? one('SELECT name FROM teams WHERE id = ?', to)?.name : 'None';
+        logActivity(id, actorId, 'team', `Team → ${name}`, at);
       } else if (key === 'category_id') {
         const name = to ? one('SELECT name FROM categories WHERE id = ?', to)?.name : 'None';
         logActivity(id, actorId, 'category', `Category → ${name}`, at);

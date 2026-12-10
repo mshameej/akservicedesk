@@ -1,0 +1,45 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Teams</h1>
+  <p class="muted">Each team has its own agents, business-hours calendar and the requester locations it serves. New tickets go to the team serving the requester's location, otherwise to the category's team, otherwise to the default team.</p></div></div>
+<% if (flash) { %><div class="alert alert-ok"><%= flash %></div><% } %>
+<% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+<% if (locationsInUse.length) { %><datalist id="loc-list"><% for (const l of locationsInUse) { %><option value="<%= l.location %>"><% } %></datalist><% } %>
+
+<% for (const t of teams) { %>
+<form class="card" method="post" action="/admin/teams/<%= t.id %>" id="team-<%= t.id %>">
+  <div class="card-head">
+    <div><h2><%= t.name %> <% if (t.is_default) { %><span class="badge st-new plain">Default</span><% } %></h2>
+      <div class="small muted"><%= t.hours %> · <span class="<%= t.open ? 'open-now' : 'closed-now' %>"><%= t.open ? 'Open now' : 'Closed now' %></span> · <%= t.open_tickets %> open tickets · <a href="/agent/tickets?view=open&team=<%= t.id %>">View queue</a></div></div>
+  </div>
+  <div class="grid-3">
+    <div class="field"><label>Name</label><input type="text" name="name" value="<%= t.name %>" required></div>
+    <div class="field"><label>Business hours</label><select name="schedule_id"><% for (const s of schedules) { %><option value="<%= s.id %>" <%= t.schedule_id === s.id ? 'selected' : '' %>><%= s.name %></option><% } %></select><div class="hint"><a href="/admin/hours">Manage calendars</a></div></div>
+    <div class="field"><label>Description</label><input type="text" name="description" value="<%= t.description || '' %>"></div>
+  </div>
+  <div class="field"><label>Locations served</label><input type="text" name="locations" value="<%= t.locations || '' %>" placeholder="e.g. Jeddah, Jeddah Branch, Western Region">
+    <div class="hint">Comma-separated. Matched against the requester's location (from Microsoft 365 "Office location", or set on the Users page / request form). <%= t.is_default ? 'The default team also receives everything that matches no team.' : '' %></div></div>
+  <div class="field"><label>Members</label><div class="days">
+    <% for (const a of agents) { %><label title="<%= a.team_id && a.team_id !== t.id ? 'Currently in another team' : '' %>"><input type="checkbox" name="members" value="<%= a.id %>" <%= a.team_id === t.id ? 'checked' : '' %>><span><%= a.name %></span></label><% } %>
+  </div><div class="hint">An agent belongs to one team; ticking them here moves them from their current team.</div></div>
+  <div style="display:flex;gap:12px;align-items:center">
+    <button class="btn btn-primary btn-sm" type="submit">Save team</button>
+    <% if (!t.is_default) { %><label class="check"><input type="checkbox" name="is_default"> Make default team</label>
+      <button class="btn btn-danger btn-sm" type="submit" name="delete" value="1" style="margin-left:auto">Delete team</button><% } %>
+  </div>
+</form>
+<% } %>
+
+<details class="card" <%= teams.length < 2 ? 'open' : '' %>><summary style="cursor:pointer;font-weight:600">＋ New team (e.g. a regional IT team)</summary>
+  <form method="post" action="/admin/teams" style="margin-top:14px">
+    <div class="grid-3">
+      <div class="field"><label>Name</label><input type="text" name="name" placeholder="e.g. Regional IT – Jeddah" required></div>
+      <div class="field"><label>Business hours</label><select name="schedule_id"><% for (const s of schedules) { %><option value="<%= s.id %>"><%= s.name %></option><% } %></select><div class="hint">Need different hours? <a href="/admin/hours">Create a calendar</a> first.</div></div>
+      <div class="field"><label>Description</label><input type="text" name="description"></div>
+    </div>
+    <div class="field"><label>Locations served</label><input type="text" name="locations" placeholder="Comma-separated, e.g. Jeddah, Western Region" list="loc-list"></div>
+    <button class="btn btn-primary" type="submit">Create team</button>
+  </form>
+</details>
+<% if (locationsInUse.length) { %><div class="card"><h2>Requester locations on file</h2><p class="small muted">Use these exact names in "Locations served".</p>
+  <% for (const l of locationsInUse) { %><span class="chip"><%= l.location %> (<%= l.n %>)</span><% } %></div><% } %>
+<%- include('../partials/foot', { area: 'agent' }) %>

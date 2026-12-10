@@ -21,6 +21,8 @@
       <% if (user.role === 'admin') { %>
       <div class="section">Administration</div>
       <a href="/admin/users" class="<%= path.startsWith('/admin/users') ? 'active' : '' %>">👥 Users</a>
+      <a href="/admin/teams" class="<%= path.startsWith('/admin/teams') ? 'active' : '' %>">🌍 Teams &amp; regions</a>
+      <a href="/admin/hours" class="<%= path.startsWith('/admin/hours') ? 'active' : '' %>">🕗 Business hours</a>
       <a href="/admin/settings" class="<%= path.startsWith('/admin/settings') ? 'active' : '' %>">⚙ Settings &amp; SLA</a>
       <a href="/admin/email" class="<%= path.startsWith('/admin/email') ? 'active' : '' %>">✉ Email log</a>
       <% } %>

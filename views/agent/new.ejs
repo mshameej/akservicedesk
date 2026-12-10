@@ -13,6 +13,7 @@
     <div class="field"><label>Priority</label><select name="priority"><% for (const s of PRIORITIES) { %><option <%= form.priority === s ? 'selected' : '' %>><%= s %></option><% } %></select></div>
     <div class="field"><label>Channel</label><select name="source"><% for (const s of SOURCES) { %><option <%= form.source === s ? 'selected' : '' %>><%= s %></option><% } %></select></div>
     <div class="field"><label>Category</label><select name="category_id"><option value="">—</option><% for (const c of categories) { %><option value="<%= c.id %>" <%= form.category_id == c.id ? 'selected' : '' %>><%= c.name %></option><% } %></select></div>
+    <div class="field"><label>Team</label><select name="team_id"><option value="">Route automatically</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= (form.team_id || '') == t.id ? 'selected' : '' %>><%= t.name %></option><% } %></select></div>
     <div class="field"><label>Assign to</label><select name="assignee_id"><option value="">Auto-assign</option><% for (const a of agents) { %><option value="<%= a.id %>" <%= (form.assignee_id || '') == a.id ? 'selected' : '' %>><%= a.name %></option><% } %></select></div>
     <div class="field"><label>Attachments</label><input type="file" name="files" multiple></div>
   </div>

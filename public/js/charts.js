@@ -82,10 +82,12 @@
     });
   }
 
-  function heatmap(grid) {
+  function heatmap({ grid, timezone }) {
     const el = document.getElementById('heatmap');
     if (!el) return;
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const sub = document.getElementById('heatmap-sub');
+    if (sub) sub.textContent = `Created by weekday and hour (${timezone})`;
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const max = Math.max(1, ...grid.flat());
     const color = (n) => (n === 0 ? C.seq[0] : C.seq[Math.min(C.seq.length - 1, 1 + Math.floor((n / max) * (C.seq.length - 2)))]);
     let html = '<table class="heat"><thead><tr><th></th>';
@@ -132,6 +134,14 @@
       || '<tr><td colspan="9" class="empty">No agent activity in this period.</td></tr>';
   }
 
+  function teamsTable(rows) {
+    const tb = document.querySelector('#teams-table tbody');
+    if (!tb) return;
+    tb.innerHTML = rows.map((r) => `<tr><td><strong>${esc(r.name)}</strong></td><td class="small muted">${esc(r.hours)}</td><td class="num">${r.members}</td>
+      <td class="num">${r.created}</td><td class="num">${r.resolved}</td><td class="num">${r.open_now}</td>
+      <td class="num">${dash(r.resp_sla, '%')}</td><td class="num">${dash(r.res_sla, '%')}</td><td class="num">${dash(r.avg_res_hours, 'h')}</td><td class="num">${dash(r.csat)}</td></tr>`).join('');
+  }
+
   function simpleTable(sel, rows) {
     const tb = document.querySelector(`${sel} tbody`);
     if (!tb) return;
@@ -155,6 +165,7 @@
     sla(d.slaByPriority);
     heatmap(d.heatmap);
     agentsTable(d.agents);
+    teamsTable(d.teams);
     simpleTable('#dept-table', d.byDepartment);
     simpleTable('#type-table', d.byType);
   });

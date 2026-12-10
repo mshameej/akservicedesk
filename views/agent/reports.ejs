@@ -26,7 +26,13 @@
   <div class="card"><p class="chart-title">Tickets by priority</p><p class="chart-sub">Created in period</p><div class="chart-box"><canvas id="c-priority" aria-label="Tickets by priority"></canvas></div></div>
   <div class="card"><p class="chart-title">Tickets by channel</p><p class="chart-sub">Portal, email, chat, phone…</p><div class="chart-box"><canvas id="c-source" aria-label="Tickets by channel"></canvas></div></div>
   <div class="card"><p class="chart-title">Open backlog by age</p><p class="chart-sub">Active tickets now</p><div class="chart-box"><canvas id="c-aging" aria-label="Backlog by age"></canvas></div></div>
-  <div class="card"><p class="chart-title">When tickets arrive</p><p class="chart-sub">Created by weekday and hour (UTC)</p><div id="heatmap"></div></div>
+  <div class="card"><p class="chart-title">When tickets arrive</p><p class="chart-sub" id="heatmap-sub">Created by weekday and hour</p><div id="heatmap"></div></div>
+  <div class="card wide">
+    <p class="chart-title">Team performance</p><p class="chart-sub">SLA measured in each team's own business hours</p>
+    <div class="table-wrap"><table class="table" id="teams-table"><thead><tr>
+      <th>Team</th><th>Business hours</th><th class="num">Agents</th><th class="num">Created</th><th class="num">Resolved</th><th class="num">Open now</th><th class="num">Response SLA</th><th class="num">Resolution SLA</th><th class="num">Avg resolution</th><th class="num">CSAT</th>
+    </tr></thead><tbody></tbody></table></div>
+  </div>
   <div class="card wide">
     <p class="chart-title">Agent performance</p><p class="chart-sub">Tickets assigned and resolved in period, with current open load</p>
     <div class="table-wrap"><table class="table" id="agents-table"><thead><tr>

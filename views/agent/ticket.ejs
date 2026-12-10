@@ -60,18 +60,20 @@
       <div class="field"><label>Priority</label><select name="priority"><% for (const s of PRIORITIES) { %><option <%= t.priority === s ? 'selected' : '' %>><%= s %></option><% } %></select></div>
       <div class="field"><label>Type</label><select name="type"><% for (const s of TYPES) { %><option <%= t.type === s ? 'selected' : '' %>><%= s %></option><% } %></select></div>
       <div class="field"><label>Category</label><select name="category_id"><option value="">—</option><% for (const c of categories) { %><option value="<%= c.id %>" <%= t.category_id === c.id ? 'selected' : '' %>><%= c.name %></option><% } %></select></div>
+      <div class="field"><label>Team</label><select name="team_id"><% for (const tm of teams) { %><option value="<%= tm.id %>" <%= t.team_id === tm.id ? 'selected' : '' %>><%= tm.name %></option><% } %></select></div>
       <div class="field"><label>Assignee</label><select name="assignee_id"><option value="">Unassigned</option><% for (const a of agents) { %><option value="<%= a.id %>" <%= t.assignee_id === a.id ? 'selected' : '' %>><%= a.name %></option><% } %></select></div>
       <button class="btn btn-primary btn-block" type="submit">Update ticket</button>
     </form>
     <div class="card">
       <h2>Requester</h2>
       <p style="margin:0"><strong><%= t.requester_name %></strong></p>
-      <p class="small muted" style="margin:0"><%= t.requester_email %><br><%= t.requester_department || '' %></p>
+      <p class="small muted" style="margin:0"><%= t.requester_email %><br><%= [t.requester_department, t.requester_location].filter(Boolean).join(' · ') %></p>
       <% if (requesterTickets.length) { %><h3 style="margin-top:12px">Other requests</h3>
       <ul class="list-plain small"><% for (const r of requesterTickets) { %><li><a href="/agent/tickets/<%= r.id %>"><%= r.number %></a> <%= r.subject %> <span class="badge st-<%= h.slug(r.status) %>"><%= r.status %></span></li><% } %></ul><% } %>
     </div>
     <div class="card">
       <h2>SLA</h2>
+      <p class="small muted" style="margin:0 0 4px"><%= t.team || 'Default team' %> · <%= hours.text %> · <span class="<%= hours.open ? 'open-now' : 'closed-now' %>"><%= hours.open ? 'Open now' : 'Closed now' %></span></p>
       <dl class="props" style="margin:0">
         <dt>First response due</dt><dd><%= h.fmtDate(t.response_due) %></dd>
         <dt>First response</dt><dd><%= h.fmtDate(t.first_response_at) %></dd>

@@ -9,6 +9,14 @@
       <div class="field"><label for="category_id">Category</label>
         <select id="category_id" name="category_id"><option value="">Choose…</option><% for (const c of categories) { %><option value="<%= c.id %>" <%= String(form.category_id) === String(c.id) ? 'selected' : '' %>><%= c.name %></option><% } %></select></div>
     </div>
+    <% if (locations.length > 1) { const cur = form.location ?? user.location ?? ''; %>
+    <div class="field"><label for="location">Your office / location</label>
+      <select id="location" name="location">
+        <option value="">Not listed / other</option>
+        <% for (const l of locations) { %><option <%= cur.toLowerCase() === l.toLowerCase() ? 'selected' : '' %>><%= l %></option><% } %>
+        <% if (cur && !locations.some((l) => l.toLowerCase() === cur.toLowerCase())) { %><option selected><%= cur %></option><% } %>
+      </select><div class="hint">Sends your request to the IT team for your site.</div></div>
+    <% } %>
     <div class="field"><label for="subject">Subject</label><input id="subject" type="text" name="subject" maxlength="200" value="<%= form.subject || '' %>" required placeholder="Short summary, e.g. Outlook keeps asking for my password"></div>
     <div id="kb-suggest" class="kb-suggest hidden" aria-live="polite"></div>
     <div class="field"><label for="description">Description</label><textarea id="description" name="description" required rows="7" placeholder="What happened? Any error message? When did it start? Who is affected?"><%= form.description || '' %></textarea></div>

@@ -7,13 +7,14 @@
     <tr><td style="width:200px">Outgoing email</td><td><%= status.mail %></td></tr>
     <tr><td>Incoming email</td><td><%= status.imap %><%= status.webhook ? ' · webhook enabled at /inbound/email' : '' %></td></tr>
     <tr><td>Virtual agent</td><td><%= status.ai %></td></tr>
+    <tr><td>Sign-in</td><td><%= status.sso %></td></tr>
   </tbody></table>
   <p class="small muted" style="margin-top:8px">Integrations are configured with environment variables in <code>.env</code>; see README.</p>
 </div>
 <div class="charts">
 <form class="card" method="post" action="/admin/sla" id="sla">
   <h2>SLA targets</h2>
-  <p class="small muted">Calendar hours from ticket creation. Pending (awaiting user) is shown as on hold.</p>
+  <p class="small muted">Working hours from ticket creation, counted on the business-hours calendar of the ticket's team (<a href="/admin/hours">Business hours</a>). Example: a 4 h target raised at 16:00 on Thursday with 08:00–17:00 Sun–Thu hours is due 11:00 Sunday.</p>
   <table class="table"><thead><tr><th>Priority</th><th>First response (h)</th><th>Resolution (h)</th></tr></thead><tbody>
   <% for (const s of sla) { %><tr><td><span class="badge pr-<%= h.slug(s.priority) %> plain"><%= s.priority %></span></td>
     <td><input type="number" step="0.25" min="0.25" name="<%= s.priority %>_response" value="<%= s.response_mins / 60 %>"></td>
@@ -34,15 +35,17 @@
 </div>
 <div class="card" id="categories">
   <h2>Categories &amp; routing</h2>
-  <p class="small muted">New tickets in a category go to its default assignee; otherwise to the agent with the fewest open tickets.</p>
-  <table class="table"><thead><tr><th>Name</th><th>Description</th><th>Default assignee</th><th class="num">Tickets</th><th></th></tr></thead><tbody>
+  <p class="small muted">Tickets go to the team serving the requester's location first; otherwise to the category's team below, otherwise the default team. Within the team, the category's default assignee (if a member) or the least-busy member gets the ticket.</p>
+  <table class="table"><thead><tr><th>Name</th><th>Description</th><th>Team</th><th>Default assignee</th><th class="num">Tickets</th><th></th></tr></thead><tbody>
   <% for (const c of categories) { %><tr>
     <td><input form="cf<%= c.id %>" type="text" name="name" value="<%= c.name %>"></td><td><input form="cf<%= c.id %>" type="text" name="description" value="<%= c.description || '' %>"></td>
+    <td><select form="cf<%= c.id %>" name="team_id"><option value="">Default team</option><% for (const t of teams) { %><option value="<%= t.id %>" <%= c.team_id === t.id ? 'selected' : '' %>><%= t.name %></option><% } %></select></td>
     <td><select form="cf<%= c.id %>" name="default_assignee_id"><option value="">Load-balanced</option><% for (const a of agents) { %><option value="<%= a.id %>" <%= c.default_assignee_id === a.id ? 'selected' : '' %>><%= a.name %></option><% } %></select></td>
     <td class="num"><%= c.n %></td>
     <td class="nowrap"><form id="cf<%= c.id %>" method="post" action="/admin/categories/<%= c.id %>"><button class="btn btn-sm" type="submit">Save</button> <button class="btn btn-sm btn-danger" type="submit" name="delete" value="1">Delete</button></form></td>
   </tr><% } %>
   <tr><td><input form="cf-new" type="text" name="name" placeholder="New category" required></td><td><input form="cf-new" type="text" name="description" placeholder="Description"></td>
+    <td><select form="cf-new" name="team_id"><option value="">Default team</option><% for (const t of teams) { %><option value="<%= t.id %>"><%= t.name %></option><% } %></select></td>
     <td><select form="cf-new" name="default_assignee_id"><option value="">Load-balanced</option><% for (const a of agents) { %><option value="<%= a.id %>"><%= a.name %></option><% } %></select></td><td></td><td><form id="cf-new" method="post" action="/admin/categories"><button class="btn btn-sm btn-primary" type="submit">Add</button></form></td></tr>
   </tbody></table>
 </div>

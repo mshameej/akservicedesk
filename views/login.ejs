@@ -5,14 +5,24 @@
     <h1>Sign in</h1>
     <p class="muted">Get help, track your requests and browse self-help articles.</p>
     <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
-    <form method="post" action="/login">
+    <% if (entraEnabled) { %>
+      <a class="btn btn-ms btn-block" href="/auth/entra/login<%= next ? '?next=' + encodeURIComponent(next) : '' %>">
+        <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
+        Sign in with Microsoft
+      </a>
+      <% if (showPassword) { %><div class="divider"><span>or use a service desk password</span></div><% } %>
+    <% } %>
+    <% if (showPassword) { %>
+    <form method="post" action="/login<%= local ? '?local=1' : '' %>">
       <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
-      <div class="field"><label for="email">Work email</label><input id="email" type="email" name="email" value="<%= email %>" required autofocus autocomplete="username"></div>
+      <% if (local) { %><input type="hidden" name="local" value="1"><% } %>
+      <div class="field"><label for="email">Work email</label><input id="email" type="email" name="email" value="<%= email %>" required <%= entraEnabled ? '' : 'autofocus' %> autocomplete="username"></div>
       <div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required autocomplete="current-password"></div>
-      <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+      <button class="btn <%= entraEnabled ? '' : 'btn-primary' %> btn-block" type="submit">Sign in</button>
     </form>
-    <% if (config.allowSelfRegistration) { %><p class="small muted" style="margin-top:16px">New here? <a href="/register">Create an account</a></p><% } %>
-    <p class="small muted">You can also email the service desk; you'll get a reference number by return.</p>
+    <% } %>
+    <% if (allowRegister) { %><p class="small muted" style="margin-top:16px">New here? <a href="/register">Create an account</a></p><% } %>
+    <p class="small muted" style="margin-top:16px">You can also email the service desk; you'll get a reference number by return.</p>
   </div>
 </div>
 <%- include('partials/foot') %>

@@ -9,12 +9,14 @@ import {
 } from '../tickets.js';
 import { fullReport, kpis, parseRange, ticketsCsv, toCsv } from '../reports.js';
 import { draftReply, aiEnabled } from '../chatbot.js';
+import { scheduleForTeam, describeSchedule, isOpen } from '../businessHours.js';
 
 const r = Router();
 r.use('/agent', requireStaff);
 
 const agents = () => all("SELECT id, name FROM users WHERE role IN ('agent','admin') AND active = 1 ORDER BY name");
 const categories = () => all('SELECT * FROM categories ORDER BY name');
+const teams = () => all('SELECT id, name FROM teams ORDER BY is_default DESC, name');
 
 r.get('/agent', (req, res) => {
   const range = parseRange({ days: 30 });
@@ -28,6 +30,7 @@ r.get('/agent', (req, res) => {
 
 const VIEWS = {
   mine: (u) => ({ assigneeId: u.id, status: 'open' }),
+  myteam: (u) => ({ teamId: u.team_id || -1, status: 'open' }),
   unassigned: () => ({ assigneeId: 'none', status: 'open' }),
   open: () => ({ status: 'open' }),
   overdue: () => ({ overdue: true }),
@@ -41,12 +44,13 @@ r.get('/agent/tickets', (req, res) => {
   for (const k of ['status', 'priority', 'source', 'type', 'q', 'sort']) if (req.query[k]) filters[k] = req.query[k];
   if (req.query.category) filters.categoryId = req.query.category;
   if (req.query.assignee) filters.assigneeId = req.query.assignee;
+  if (req.query.team) filters.teamId = req.query.team;
   const page = Math.max(1, Number(req.query.page) || 1);
   const { total, rows } = listTickets(filters, { limit: 25, offset: (page - 1) * 25 });
   const counts = Object.fromEntries(Object.entries(VIEWS).map(([k, f]) => [k, listTickets(f(req.user), { limit: 0 }).total]));
   res.render('agent/queue', {
     title: 'Tickets', rows, total, page, pages: Math.max(1, Math.ceil(total / 25)), view, counts, query: req.query,
-    agents: agents(), categories: categories(), STATUSES, PRIORITIES, SOURCES, TYPES,
+    agents: agents(), categories: categories(), teams: teams(), STATUSES, PRIORITIES, SOURCES, TYPES,
   });
 });
 
@@ -56,24 +60,25 @@ r.post('/agent/tickets/bulk', (req, res) => {
   if (req.body.bulk_status) changes.status = req.body.bulk_status;
   if (req.body.bulk_assignee) changes.assignee_id = req.body.bulk_assignee === 'none' ? null : req.body.bulk_assignee;
   if (req.body.bulk_priority) changes.priority = req.body.bulk_priority;
+  if (req.body.bulk_team) changes.team_id = req.body.bulk_team;
   for (const id of ids) updateTicket(id, changes, req.user.id);
   res.redirect(req.get('referer') || '/agent/tickets');
 });
 
 r.get('/agent/tickets/new', (req, res) => {
-  res.render('agent/new', { title: 'New ticket', agents: agents(), categories: categories(), PRIORITIES, TYPES, SOURCES, error: null, form: { priority: 'Medium', type: 'Incident', source: 'phone' } });
+  res.render('agent/new', { title: 'New ticket', agents: agents(), categories: categories(), teams: teams(), PRIORITIES, TYPES, SOURCES, error: null, form: { priority: 'Medium', type: 'Incident', source: 'phone' } });
 });
 
 r.post('/agent/tickets/new', upload.array('files', 5), (req, res) => {
   const f = req.body;
   const email = String(f.requester_email || '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+$/.test(email) || !String(f.subject || '').trim()) {
-    return res.status(400).render('agent/new', { title: 'New ticket', agents: agents(), categories: categories(), PRIORITIES, TYPES, SOURCES, error: 'Requester email and subject are required.', form: f });
+    return res.status(400).render('agent/new', { title: 'New ticket', agents: agents(), categories: categories(), teams: teams(), PRIORITIES, TYPES, SOURCES, error: 'Requester email and subject are required.', form: f });
   }
   const requester = findOrCreateRequester(email, f.requester_name);
   const t = createTicket({
     subject: f.subject, description: f.description, priority: f.priority, type: f.type, categoryId: f.category_id || null,
-    requesterId: requester.id, assigneeId: f.assignee_id || null, source: SOURCES.includes(f.source) ? f.source : 'agent', actorId: req.user.id,
+    requesterId: requester.id, assigneeId: f.assignee_id || null, teamId: f.team_id || null, source: SOURCES.includes(f.source) ? f.source : 'agent', actorId: req.user.id,
   }, { notify: f.notify === 'on' });
   saveUploads(req.files, t.id);
   res.redirect(`/agent/tickets/${t.id}`);
@@ -87,16 +92,18 @@ r.get('/agent/tickets/:id', (req, res) => {
   const requesterTickets = listTickets({ requesterId: t.requester_id }, { limit: 6 }).rows.filter((x) => x.id !== t.id);
   const suggestions = searchKb(`${t.subject} ${t.description}`, { limit: 3 });
   const canned = all('SELECT * FROM canned_responses ORDER BY title');
+  const sched = scheduleForTeam(t.team_id);
   res.render('agent/ticket', {
     title: `${t.number} · ${t.subject}`, t, ...convo, activity, requesterTickets, suggestions, canned, aiEnabled,
-    agents: agents(), categories: categories(), STATUSES, PRIORITIES, TYPES,
+    agents: agents(), categories: categories(), teams: teams(), STATUSES, PRIORITIES, TYPES,
+    hours: { text: describeSchedule(sched), open: isOpen(sched) },
   });
 });
 
 r.post('/agent/tickets/:id', (req, res) => {
   const id = Number(req.params.id);
-  const { status, priority, type, category_id: categoryId, assignee_id: assigneeId } = req.body;
-  updateTicket(id, { status, priority, type, category_id: categoryId, assignee_id: assigneeId }, req.user.id);
+  const { status, priority, type, category_id: categoryId, assignee_id: assigneeId, team_id: teamId } = req.body;
+  updateTicket(id, { status, priority, type, category_id: categoryId, team_id: teamId, assignee_id: assigneeId }, req.user.id);
   res.redirect(`/agent/tickets/${id}`);
 });
 

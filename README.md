@@ -6,6 +6,10 @@ Built with Node.js 22, Express and SQLite (built into Node), so there is no sepa
 
 ## Features
 
+**Sign-in**
+- **Microsoft Entra ID (Office 365) single sign-on**; profile, department and office location come from Microsoft 365
+- Optional Microsoft-only mode, auto-provisioning, and roles from Entra app roles
+
 **End-user portal**
 - Submit requests with category, impact and attachments; knowledge-base articles are suggested while typing
 - Track "My requests", reply, attach files, close a request, and rate the service (1–5 CSAT)
@@ -27,18 +31,19 @@ Built with Node.js 22, Express and SQLite (built into Node), so there is no sepa
 - Log phone or walk-up tickets on behalf of users; turn a resolved ticket into a KB article
 
 **SLA & routing**
-- Response and resolution targets per priority (editable)
-- Auto-assignment: the category's default owner, otherwise load-balanced round-robin across agents
+- Response and resolution targets per priority (editable), counted in **business hours** (default Sunday–Thursday, 08:00–17:00) with public holidays
+- **Regional IT teams**, each with its own working hours, agents and locations served
+- Routing by requester location, then category, then the default team; auto-assignment to the category's default owner, otherwise load-balanced round-robin across the team
 - Auto-close of resolved tickets after N days
 
 **Reports**
 - Any date range (7 d / 30 d / 90 d / 12 months / custom)
 - KPIs: volume, backlog, first response and resolution times, SLA compliance, first-contact resolution, CSAT
 - Charts: trend, category, priority, channel, backlog age, SLA by priority, weekday × hour heatmap
-- Agent performance table, departments and types
+- Agent and team performance tables, departments and types
 - Export to CSV (opens in Excel) and Print / Save as PDF
 
-**Administration**: users and roles (requester / agent / admin), categories and routing, SLA targets, canned responses, and an email log with an inbound-email simulator.
+**Administration**: users and roles (requester / agent / admin), teams and regions, business-hours calendars and holidays, categories and routing, SLA targets, canned responses, and an email log with an inbound-email simulator.
 
 ## Quick start
 
@@ -80,6 +85,35 @@ npm test
 
 All settings are environment variables; see `.env.example` for the full list.
 
+### Microsoft Entra ID (Office 365) sign-in
+
+Staff sign in with their company Microsoft account; their name, email, department, phone and office location are taken from Microsoft 365 at each sign-in.
+
+1. In the Azure portal open **Microsoft Entra ID → App registrations → New registration**.
+   - Name: `IT Service Desk`; supported account types: **Accounts in this organizational directory only**.
+   - Redirect URI: platform **Web**, `https://<your BASE_URL>/auth/entra/callback` (for local testing `http://localhost:3000/auth/entra/callback`).
+2. Copy the **Application (client) ID** and **Directory (tenant) ID** into `ENTRA_CLIENT_ID` and `ENTRA_TENANT_ID`.
+3. **Certificates & secrets → New client secret**; put the secret's *Value* in `ENTRA_CLIENT_SECRET`. Note its expiry date and renew it before then.
+4. **API permissions**: the default delegated Microsoft Graph `User.Read` is all that is needed. Grant admin consent so staff don't see a consent prompt.
+5. Restart the app. The sign-in page shows **Sign in with Microsoft**.
+
+Options:
+
+- `ENTRA_SSO_ONLY=true` hides the password form and closes self-registration. Administrators can still use a password at `/login?local=1` as a break-glass route if Microsoft sign-in is unavailable.
+- `ENTRA_AUTO_PROVISION=true` (default) creates a requester account on first sign-in. Set it to `false` to admit only people an admin has already added under **Admin → Users** (matched by email).
+- **Roles from Entra (optional)**: under **App roles** create `ServiceDesk.Agent` and `ServiceDesk.Admin` (allowed member types: Users/Groups), assign people or groups under **Enterprise applications → IT Service Desk → Users and groups**, and set `ENTRA_SYNC_ROLES=true`. Roles are then updated at each sign-in. Otherwise manage roles under **Admin → Users**.
+- Only accounts from your tenant are accepted (the token's tenant, audience, issuer, nonce and expiry are checked; the sign-in uses PKCE and a browser-bound state).
+
+### Business hours and regional teams
+
+SLA response and resolution targets count **working time only**, on the calendar of the team that owns the ticket. Out-of-hours tickets start counting at the next opening; weekends and public holidays are skipped.
+
+- **Admin → Business hours**: the default calendar is **Sunday–Thursday, 08:00–17:00**. Set its time zone (for example `Asia/Riyadh`, `Asia/Dubai`, `Asia/Kolkata`), add more calendars, and add public holidays and closures (single days or ranges).
+- **Admin → Teams & regions**: create a team for each regional IT group, choose its calendar, its agents and the **locations it serves** (for example `Jeddah Branch, Warehouse`).
+- **Routing**: a new ticket goes to the team serving the requester's location (from Microsoft 365 *Office location*, the Users page, or the request form); otherwise to the team set on its category (**Settings & SLA**); otherwise to the default team. It is then assigned to the least-busy agent in that team.
+- Agents see a **My team** queue, can move tickets between teams (due dates are recalculated on the new team's hours), and **Reports** include a per-team performance table.
+- `DEFAULT_TIMEZONE` sets the time zone for the first calendar and for dates shown in the app.
+
 ### Email
 
 1. **Outgoing**: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` (for example, Microsoft 365: `smtp.office365.com:587`). Until SMTP is set, emails are not sent but are recorded under **Admin → Email log**.
@@ -107,13 +141,16 @@ Data (database and attachments) lives in `./data`; back up that folder. Put the 
 - Passwords are hashed with scrypt; session cookies are HttpOnly and SameSite=Lax; state-changing requests must come from the same origin; there is a strict Content-Security-Policy and login rate limiting.
 - Requesters can only see their own tickets and never see internal notes or their attachments; attachments are served only to authorised users, and executable file types are rejected.
 - CSV exports neutralise spreadsheet formulas.
-- Single sign-on (Microsoft Entra ID / Google) is not included yet; it is a natural next step for a company rollout.
+- Microsoft Entra ID sign-in uses the authorization-code flow with PKCE and a client secret; see the section above.
 
 ## Project layout
 
 ```
 src/
-  server.js        app setup, JSON API, inbound webhook, background jobs
+  app.js           app setup, JSON API, inbound webhook
+  server.js        starts the server and background jobs
+  entra.js         Microsoft Entra ID sign-in (OIDC + PKCE, Graph profile)
+  businessHours.js working-hours calendars, holidays, team routing
   tickets.js       ticket lifecycle, SLA, assignment, notifications
   inbound.js       email → ticket (IMAP poller and parser)
   mailer.js        outgoing email templates and SMTP

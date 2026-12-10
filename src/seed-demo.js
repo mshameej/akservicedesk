@@ -33,6 +33,20 @@ const last = ['Ahmed', 'Brown', 'Costa', 'Diaz', 'Evans', 'Fischer', 'Garcia', '
 const requesters = first.map((f, i) => addUser(`${f} ${last[i]}`, `${f.toLowerCase()}.${last[i].toLowerCase()}@example.com`, 'requester', depts[i % depts.length]));
 addUser('Demo User', 'user@example.com', 'requester', 'Sales');
 
+// Teams: head office (default calendar, Sun–Thu 08:00–17:00) and a regional team with its own hours.
+const headTeam = one('SELECT id, schedule_id FROM teams WHERE is_default = 1');
+const tz = one('SELECT timezone FROM schedules WHERE id = ?', headTeam.schedule_id).timezone;
+run("UPDATE teams SET name = 'Head Office IT', locations = 'Head Office' WHERE id = ?", headTeam.id);
+const regionalHours = Number(run("INSERT INTO schedules (name, timezone, work_days, start_time, end_time) VALUES ('Branch office hours', ?, '0,1,2,3,4,6', '07:30', '16:30')", tz).lastInsertRowid);
+const regionalTeam = Number(run("INSERT INTO teams (name, description, schedule_id, locations) VALUES ('Regional IT – Branch', 'On-site support for branch offices', ?, 'Branch Office, Warehouse')", regionalHours).lastInsertRowid);
+run('UPDATE users SET team_id = ? WHERE id IN (?, ?)', headTeam.id, agents[0], agents[1]);
+run('UPDATE users SET team_id = ? WHERE id IN (?, ?)', regionalTeam, agents[2], agents[3]);
+requesters.forEach((id, i) => run('UPDATE users SET location = ? WHERE id = ?', i % 3 === 0 ? 'Branch Office' : i % 7 === 0 ? 'Warehouse' : 'Head Office', id));
+run("UPDATE users SET location = 'Head Office' WHERE email = 'user@example.com'");
+const nextYear = new Date().getUTCFullYear();
+run("INSERT INTO holidays (schedule_id, date, name) VALUES (?, ?, 'New Year holiday'), (?, ?, 'New Year holiday')",
+  headTeam.schedule_id, `${nextYear + 1}-01-01`, regionalHours, `${nextYear + 1}-01-01`);
+
 const cat = Object.fromEntries(all('SELECT id, name FROM categories').map((c) => [c.name, c.id]));
 run('UPDATE categories SET default_assignee_id = ? WHERE name = ?', agents[3], 'Security');
 
@@ -185,8 +199,8 @@ let count = 0;
 for (let d = 90; d >= 0; d--) {
   const dayStart = nowMs - d * DAY;
   const dow = new Date(dayStart).getUTCDay();
-  const weekend = dow === 0 || dow === 6;
-  const n = weekend ? Math.floor(rand() * 2) : 2 + Math.floor(rand() * 5) + (dow === 1 ? 2 : 0);
+  const weekend = dow === 5 || dow === 6; // Friday–Saturday weekend
+  const n = weekend ? Math.floor(rand() * 2) : 2 + Math.floor(rand() * 5) + (dow === 0 ? 2 : 0);
   for (let i = 0; i < n; i++) {
     const hour = weekend ? 9 + Math.floor(rand() * 8) : weighted([[8, 6], [9, 12], [10, 10], [11, 8], [12, 4], [13, 6], [14, 8], [15, 7], [16, 5], [17, 2], [18, 1]]);
     const createdMs = new Date(dayStart).setUTCHours(hour, Math.floor(rand() * 60), 0, 0);
@@ -236,3 +250,4 @@ for (const s of ['Projector in boardroom not working', 'Need access to HR system
 console.log(`Demo data created: ${agents.length} agents, ${requesters.length + 1} requesters, ${kb.length} articles, ${count} tickets.`);
 console.log(`Sign in as agent  sarah.chen@example.com / ${DEMO_PASSWORD}`);
 console.log(`Sign in as user   user@example.com / ${DEMO_PASSWORD}`);
+console.log('Teams: Head Office IT (Sun–Thu 08:00–17:00) and Regional IT – Branch (Sun–Thu + Sat 07:30–16:30).');

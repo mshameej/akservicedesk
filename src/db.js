@@ -140,6 +140,53 @@ CREATE TABLE IF NOT EXISTS chat_log (
 );
 `);
 
+// ---- v2: business-hours calendars, teams, Entra ID sign-in -------------------
+db.exec(`
+CREATE TABLE IF NOT EXISTS schedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  timezone TEXT NOT NULL,
+  work_days TEXT NOT NULL DEFAULT '0,1,2,3,4',   -- 0 = Sunday … 6 = Saturday
+  start_time TEXT NOT NULL DEFAULT '08:00',
+  end_time TEXT NOT NULL DEFAULT '17:00'
+);
+CREATE TABLE IF NOT EXISTS holidays (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  schedule_id INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,                             -- YYYY-MM-DD in the calendar's time zone
+  name TEXT,
+  UNIQUE (schedule_id, date)
+);
+CREATE TABLE IF NOT EXISTS teams (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  description TEXT,
+  schedule_id INTEGER REFERENCES schedules(id) ON DELETE SET NULL,
+  locations TEXT,                                 -- comma-separated requester locations this team serves
+  is_default INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS oidc_states (
+  state TEXT PRIMARY KEY,
+  nonce TEXT NOT NULL,
+  verifier TEXT NOT NULL,
+  next TEXT,
+  created_at TEXT NOT NULL
+);
+`);
+
+// Add columns to tables created by earlier versions (SQLite has no ADD COLUMN IF NOT EXISTS).
+function addColumn(table, column, ddl) {
+  const exists = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+  if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+}
+addColumn('users', 'entra_oid', 'TEXT');
+addColumn('users', 'location', 'TEXT');
+addColumn('users', 'team_id', 'INTEGER REFERENCES teams(id) ON DELETE SET NULL');
+addColumn('tickets', 'team_id', 'INTEGER REFERENCES teams(id) ON DELETE SET NULL');
+addColumn('categories', 'team_id', 'INTEGER REFERENCES teams(id) ON DELETE SET NULL');
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_entra_oid ON users(entra_oid) WHERE entra_oid IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS idx_tickets_team ON tickets(team_id);`);
+
 export const now = () => new Date().toISOString();
 
 export function tx(fn) {

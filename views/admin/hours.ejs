@@ -1,0 +1,50 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Business hours</h1>
+  <p class="muted">SLA deadlines count only working time on the calendar of the ticket's team. Give each regional team its own calendar on the <a href="/admin/teams">Teams</a> page.</p></div></div>
+<% if (flash) { %><div class="alert alert-ok"><%= flash %></div><% } %>
+<% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+<datalist id="tz-list"><% for (const z of timezones) { %><option value="<%= z %>"><% } %></datalist>
+
+<% for (const s of schedules) { %>
+<div class="card" id="cal-<%= s.id %>">
+  <div class="card-head">
+    <div><h2><%= s.name %></h2><div class="small muted"><%= s.summary %> · <span class="<%= s.open ? 'open-now' : 'closed-now' %>"><%= s.open ? 'Open now' : 'Closed now' %></span>
+      · Used by: <%= s.teams.length ? s.teams.join(', ') : 'no team yet' %></div></div>
+  </div>
+  <form method="post" action="/admin/hours/<%= s.id %>">
+    <div class="grid-3">
+      <div class="field"><label>Name</label><input type="text" name="name" value="<%= s.name %>" required></div>
+      <div class="field"><label>Time zone</label><input type="text" name="timezone" value="<%= s.timezone %>" list="tz-list" required><div class="hint">e.g. Asia/Riyadh, Asia/Dubai, Asia/Kolkata</div></div>
+      <div class="field"><label>Working hours</label><div style="display:flex;gap:6px;align-items:center"><input type="text" name="start_time" value="<%= s.start_time %>" pattern="\d{2}:\d{2}" required style="width:90px"> to <input type="text" name="end_time" value="<%= s.end_time %>" pattern="\d{2}:\d{2}" required style="width:90px"></div><div class="hint">24-hour clock, e.g. 08:00 to 17:00</div></div>
+    </div>
+    <div class="field"><label>Working days</label><div class="days">
+      <% WEEKDAYS.forEach((d, i) => { %><label><input type="checkbox" name="days" value="<%= i %>" <%= s.days.has(i) ? 'checked' : '' %>><span><%= d.slice(0, 3) %></span></label><% }) %>
+    </div></div>
+    <div style="display:flex;gap:8px"><button class="btn btn-primary btn-sm" type="submit">Save calendar</button>
+      <% if (!s.teams.length) { %><button class="btn btn-danger btn-sm" type="submit" name="delete" value="1">Delete</button><% } %></div>
+  </form>
+  <h3 style="margin-top:18px">Public holidays &amp; closures</h3>
+  <% if (!s.holidays.length) { %><p class="small muted">None. SLA clocks keep running on these dates until you add them.</p><% } else { %>
+  <div><% for (const h of s.holidays) { %><form method="post" action="/admin/holidays/<%= h.id %>/delete" class="inline-form"><span class="chip"><%= h.date %> · <%= h.name %> <button type="submit" title="Remove" style="border:0;background:none;cursor:pointer;color:var(--text-3)">✕</button></span></form><% } %></div><% } %>
+  <form method="post" action="/admin/hours/<%= s.id %>/holidays" class="filters" style="margin-top:8px">
+    <input type="date" name="date" required aria-label="From date"> to <input type="date" name="until" aria-label="To date (optional)">
+    <input type="text" name="name" placeholder="e.g. Eid al-Fitr" aria-label="Holiday name">
+    <button class="btn btn-sm" type="submit">Add holiday</button>
+  </form>
+</div>
+<% } %>
+
+<details class="card"><summary style="cursor:pointer;font-weight:600">＋ New calendar (e.g. for a regional team)</summary>
+  <form method="post" action="/admin/hours" style="margin-top:14px">
+    <div class="grid-3">
+      <div class="field"><label>Name</label><input type="text" name="name" placeholder="e.g. Regional office hours" required></div>
+      <div class="field"><label>Time zone</label><input type="text" name="timezone" list="tz-list" value="<%= schedules[0]?.timezone || '' %>" required></div>
+      <div class="field"><label>Working hours</label><div style="display:flex;gap:6px;align-items:center"><input type="text" name="start_time" value="08:00" required style="width:90px"> to <input type="text" name="end_time" value="17:00" required style="width:90px"></div></div>
+    </div>
+    <div class="field"><label>Working days</label><div class="days">
+      <% WEEKDAYS.forEach((d, i) => { %><label><input type="checkbox" name="days" value="<%= i %>" <%= i <= 4 ? 'checked' : '' %>><span><%= d.slice(0, 3) %></span></label><% }) %>
+    </div></div>
+    <button class="btn btn-primary" type="submit">Create calendar</button>
+  </form>
+</details>
+<%- include('../partials/foot', { area: 'agent' }) %>

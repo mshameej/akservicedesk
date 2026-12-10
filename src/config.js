@@ -33,6 +33,26 @@ export const config = {
   // inbound parse services). Leave empty to disable the webhook.
   inboundWebhookToken: env.INBOUND_WEBHOOK_TOKEN || '',
 
+  // Default time zone for the first business-hours calendar and for displaying dates.
+  // IANA name, e.g. Asia/Riyadh, Asia/Dubai, Europe/London.
+  defaultTimezone: env.DEFAULT_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+
+  // Microsoft Entra ID (Azure AD / Office 365) single sign-on, OpenID Connect.
+  entra: {
+    tenantId: env.ENTRA_TENANT_ID || '',
+    clientId: env.ENTRA_CLIENT_ID || '',
+    clientSecret: env.ENTRA_CLIENT_SECRET || '',
+    redirectUri: env.ENTRA_REDIRECT_URI || '',
+    authority: (env.ENTRA_AUTHORITY || 'https://login.microsoftonline.com').replace(/\/$/, ''),
+    graph: (env.ENTRA_GRAPH_URL || 'https://graph.microsoft.com').replace(/\/$/, ''),
+    ssoOnly: (env.ENTRA_SSO_ONLY || 'false') === 'true',
+    autoProvision: (env.ENTRA_AUTO_PROVISION || 'true') === 'true',
+    syncRoles: (env.ENTRA_SYNC_ROLES || 'false') === 'true',
+    roleAgent: env.ENTRA_ROLE_AGENT || 'ServiceDesk.Agent',
+    roleAdmin: env.ENTRA_ROLE_ADMIN || 'ServiceDesk.Admin',
+    locationField: env.ENTRA_LOCATION_FIELD || 'officeLocation',
+  },
+
   ai: {
     // The SDK reads ANTHROPIC_API_KEY (or an `ant auth login` profile) itself.
     enabled: (env.AI_ENABLED || 'auto'),

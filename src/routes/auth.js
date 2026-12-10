@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import {
   createSession, destroySession, verifyPassword, hashPassword, requireLogin, isStaff,
 } from '../auth.js';
+import { entraEnabled, beginLogin, completeLogin } from '../entra.js';
 
 const r = Router();
 
@@ -24,22 +25,63 @@ const home = (u) => (isStaff(u) ? '/agent' : '/portal');
 
 r.get('/', (req, res) => res.redirect(req.user ? home(req.user) : '/login'));
 
+// With ENTRA_SSO_ONLY=true the password form is hidden; /login?local=1 keeps a break-glass
+// password sign-in for administrators.
+const showPassword = (req) => !(entraEnabled && config.entra.ssoOnly) || req.query.local === '1' || req.body?.local === '1';
+const loginView = (req, extra = {}) => ({
+  title: 'Sign in', next: safeNext(req.query.next || req.body?.next), error: null, email: '',
+  entraEnabled, showPassword: showPassword(req), local: req.query.local === '1' || req.body?.local === '1',
+  allowRegister: config.allowSelfRegistration && !(entraEnabled && config.entra.ssoOnly), ...extra,
+});
+
 r.get('/login', (req, res) => {
   if (req.user) return res.redirect(home(req.user));
-  res.render('login', { title: 'Sign in', next: safeNext(req.query.next), error: null, email: '' });
+  res.render('login', loginView(req, { error: req.query.error ? String(req.query.error).slice(0, 200) : null }));
+});
+
+r.get('/auth/entra/login', (req, res) => {
+  if (!entraEnabled) return res.redirect('/login');
+  const { url, state } = beginLogin(safeNext(req.query.next));
+  res.cookie('sd_oidc', state, { httpOnly: true, sameSite: 'lax', secure: config.secureCookies, maxAge: 10 * 60 * 1000, path: '/auth/entra' });
+  res.redirect(url);
+});
+
+r.get('/auth/entra/callback', async (req, res) => {
+  if (!entraEnabled) return res.redirect('/login');
+  const cookieState = (req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).find(([k]) => k === 'sd_oidc')?.[1];
+  res.clearCookie('sd_oidc', { path: '/auth/entra' });
+  if (req.query.error) {
+    const msg = req.query.error === 'access_denied' ? 'Sign-in was cancelled.' : 'Microsoft sign-in failed. Please try again.';
+    console.error('[entra] authorize error:', req.query.error, req.query.error_description);
+    return res.redirect(`/login?error=${encodeURIComponent(msg)}`);
+  }
+  try {
+    const saved = String(req.query.state || '');
+    const nextRow = saved ? one('SELECT next FROM oidc_states WHERE state = ?', saved) : null;
+    const u = await completeLogin({ code: String(req.query.code || ''), state: saved, cookieState: cookieState ? decodeURIComponent(cookieState) : null });
+    createSession(res, u.id);
+    res.redirect(safeNext(nextRow?.next) || home(u));
+  } catch (err) {
+    console.error('[entra] sign-in failed:', err.message);
+    res.redirect(`/login?error=${encodeURIComponent(err.message)}`);
+  }
 });
 
 r.post('/login', (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const key = `${req.ip}|${email}`;
   const next = safeNext(req.body.next);
+  if (!showPassword(req)) return res.redirect('/login');
   if (tooMany(key)) {
-    return res.status(429).render('login', { title: 'Sign in', next, email, error: 'Too many attempts. Please wait 15 minutes and try again.' });
+    return res.status(429).render('login', loginView(req, { email, error: 'Too many attempts. Please wait 15 minutes and try again.' }));
   }
   const u = one('SELECT * FROM users WHERE email = ? AND active = 1', email);
   if (!u || !verifyPassword(String(req.body.password || ''), u.password_hash)) {
     fail(key);
-    return res.status(401).render('login', { title: 'Sign in', next, email, error: 'Incorrect email or password.' });
+    return res.status(401).render('login', loginView(req, { email, error: 'Incorrect email or password.' }));
+  }
+  if (entraEnabled && config.entra.ssoOnly && u.role !== 'admin') {
+    return res.status(403).render('login', loginView(req, { email, error: 'Please use “Sign in with Microsoft”.' }));
   }
   failures.delete(key);
   createSession(res, u.id);
@@ -51,13 +93,15 @@ r.post('/logout', (req, res) => {
   res.redirect('/login');
 });
 
+const registrationOpen = () => config.allowSelfRegistration && !(entraEnabled && config.entra.ssoOnly);
+
 r.get('/register', (req, res) => {
-  if (!config.allowSelfRegistration) return res.redirect('/login');
+  if (!registrationOpen()) return res.redirect('/login');
   res.render('register', { title: 'Create account', error: null, form: {} });
 });
 
 r.post('/register', (req, res) => {
-  if (!config.allowSelfRegistration) return res.redirect('/login');
+  if (!registrationOpen()) return res.redirect('/login');
   const form = {
     name: String(req.body.name || '').trim(), email: String(req.body.email || '').trim().toLowerCase(),
     department: String(req.body.department || '').trim(),
@@ -91,7 +135,8 @@ r.get('/profile', requireLogin, (req, res) => res.render('profile', { title: 'My
 
 r.post('/profile', requireLogin, (req, res) => {
   const name = String(req.body.name || '').trim() || req.user.name;
-  run('UPDATE users SET name = ?, department = ?, phone = ? WHERE id = ?', name, String(req.body.department || ''), String(req.body.phone || ''), req.user.id);
+  run('UPDATE users SET name = ?, department = ?, phone = ?, location = ? WHERE id = ?', name, String(req.body.department || ''),
+    String(req.body.phone || ''), String(req.body.location || '').trim() || null, req.user.id);
   let error = null;
   let msg = 'Profile updated.';
   if (req.body.new_password) {
@@ -104,7 +149,7 @@ r.post('/profile', requireLogin, (req, res) => {
       msg = 'Profile and password updated.';
     }
   }
-  res.locals.user = { ...req.user, ...one('SELECT name, department, phone FROM users WHERE id = ?', req.user.id) };
+  res.locals.user = { ...req.user, ...one('SELECT name, department, phone, location FROM users WHERE id = ?', req.user.id) };
   res.render('profile', { title: 'My profile', msg, error });
 });
 

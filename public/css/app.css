@@ -256,3 +256,17 @@ table.table { width: 100%; border-collapse: collapse; }
   .card { box-shadow: none; break-inside: avoid; }
   .charts { grid-template-columns: 1fr 1fr; }
 }
+
+/* ---------- Microsoft sign-in, business hours, teams ---------- */
+.btn-ms { background: #fff; border-color: #8c8c8c; color: #5e5e5e; font-weight: 600; gap: 10px; padding: 10px 14px; }
+.btn-ms:hover { background: #f3f3f3; }
+.divider { display: flex; align-items: center; gap: 10px; color: var(--text-3); font-size: 12px; margin: 18px 0; }
+.divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.days { display: flex; flex-wrap: wrap; gap: 6px; }
+.days label { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 9px; font-weight: 500; cursor: pointer; margin: 0; }
+.days input:checked + span { color: var(--accent); }
+.open-now { color: var(--good); font-weight: 600; font-size: 12px; }
+.open-now::before { content: "● "; }
+.closed-now { color: var(--text-3); font-weight: 600; font-size: 12px; }
+.closed-now::before { content: "○ "; }
+.chip { display: inline-block; background: var(--muted-bg); border-radius: 999px; padding: 1px 9px; font-size: 12px; margin: 2px 4px 2px 0; }
