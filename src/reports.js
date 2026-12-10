@@ -1,5 +1,6 @@
 import { one, all, now } from './db.js';
-import { displayTimezone, zonedParts, scheduleForTeam, describeSchedule } from './businessHours.js';
+import { displayTimezone, zonedParts, scheduleForTeam, describeSchedule, isOpen } from './businessHours.js';
+import { ticketNumber } from './tickets.js';
 
 // Normalise a date range: from/to are YYYY-MM-DD (inclusive). Defaults: last 30 days.
 export function parseRange(q = {}) {
@@ -152,6 +153,59 @@ export function fullReport(q) {
     range: { from: range.from, to: range.to },
     kpis: kpis(range), trend: trend(range), ...breakdowns(range),
     aging: backlogAging(), agents: agentPerformance(range), teams: teamPerformance(range), slaByPriority: slaByPriority(range), heatmap: heatmap(range),
+  };
+}
+
+const OPEN = "('New','Open','In Progress','Pending')";
+
+// Everything the live agent dashboard shows. The last 30 days are compared with the 30 days before.
+export function dashboardData() {
+  const cur = parseRange({ days: 30 });
+  const prevTo = new Date(Date.parse(cur.fromIso) - 864e5).toISOString().slice(0, 10);
+  const prev = parseRange({ days: 30, to: prevTo });
+  const t = now();
+  const in24h = new Date(Date.now() + 864e5).toISOString();
+  const tr = trend(cur);
+
+  // Open backlog at the end of each of the last 30 days.
+  const backlogSeries = tr.labels.map((d) => {
+    const end = d === cur.to ? t : `${d}T23:59:59.999Z`;
+    return one(`SELECT COUNT(*) n FROM tickets WHERE created_at <= ?1 AND (resolved_at IS NULL OR resolved_at > ?1)
+       AND NOT (resolved_at IS NULL AND status IN ('Resolved','Closed'))`, end).n;
+  });
+  const openByPriority = ['Critical', 'High', 'Medium', 'Low'].map((p) => ({
+    label: p, n: one(`SELECT COUNT(*) n FROM tickets WHERE status IN ${OPEN} AND priority = ?`, p).n,
+  }));
+  const overdue = (a = '') => `${a}status IN ('New','Open','In Progress') AND
+    ((${a}first_response_at IS NULL AND ${a}response_due < ?1) OR (${a}resolved_at IS NULL AND ${a}resolution_due < ?1))`;
+  const dueSoon = one(`SELECT COUNT(*) n FROM tickets WHERE status IN ('New','Open','In Progress') AND resolved_at IS NULL
+     AND resolution_due BETWEEN ? AND ?`, t, in24h).n;
+
+  const teams = teamPerformance(cur).map((tm) => {
+    const sched = scheduleForTeam(tm.id);
+    const x = one(`SELECT SUM(${overdue()}) overdue, SUM(assignee_id IS NULL) unassigned, SUM(priority IN ('Critical','High')) urgent
+       FROM tickets WHERE team_id = ?2 AND status IN ${OPEN}`, t, tm.id);
+    return { ...tm, openNowFlag: sched ? isOpen(sched) : null, overdue: x.overdue || 0, unassigned: x.unassigned || 0, urgent: x.urgent || 0 };
+  });
+
+  const workload = all(`SELECT u.id, u.name, tm.name team,
+      COUNT(t.id) open, COALESCE(SUM(${overdue('t.')}), 0) overdue,
+      COALESCE(SUM(t.priority IN ('Critical','High')), 0) urgent
+    FROM users u LEFT JOIN teams tm ON tm.id = u.team_id
+    LEFT JOIN tickets t ON t.assignee_id = u.id AND t.status IN ${OPEN}
+    WHERE u.role IN ('agent','admin') AND u.active = 1 GROUP BY u.id HAVING open > 0 OR u.role = 'agent' ORDER BY open DESC, u.name`, t);
+
+  const categories = groupCount("COALESCE(c.name,'Uncategorised')", 'LEFT JOIN categories c ON c.id = t.category_id', cur).slice(0, 6);
+
+  const activity = all(`SELECT a.action, a.detail, a.created_at, a.ticket_id, t.subject, u.name actor
+     FROM activity a JOIN tickets t ON t.id = a.ticket_id LEFT JOIN users u ON u.id = a.actor_id
+     WHERE a.action IN ('created','assigned','status','reply','feedback','team','priority') AND a.created_at <= ?
+     ORDER BY a.created_at DESC, a.id DESC LIMIT 12`, t).map((a) => ({ ...a, number: ticketNumber(a.ticket_id) }));
+
+  return {
+    generatedAt: t, range: { from: cur.from, to: cur.to }, prevRange: { from: prev.from, to: prev.to },
+    kpis: kpis(cur), prev: kpis(prev), trend: tr, backlogSeries, openByPriority, dueSoon,
+    aging: backlogAging(), teams, workload, categories, activity,
   };
 }
 

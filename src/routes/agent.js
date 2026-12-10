@@ -7,7 +7,7 @@ import {
   createTicket, getTicket, listTickets, addComment, updateTicket, getConversation, getActivity, findOrCreateRequester,
   STATUSES, PRIORITIES, TYPES, SOURCES, ticketNumber,
 } from '../tickets.js';
-import { fullReport, kpis, parseRange, ticketsCsv, toCsv } from '../reports.js';
+import { fullReport, dashboardData, parseRange, ticketsCsv, toCsv } from '../reports.js';
 import { draftReply, aiEnabled } from '../chatbot.js';
 import { scheduleForTeam, describeSchedule, isOpen } from '../businessHours.js';
 
@@ -19,13 +19,14 @@ const categories = () => all('SELECT * FROM categories ORDER BY name');
 const teams = () => all('SELECT id, name FROM teams ORDER BY is_default DESC, name');
 
 r.get('/agent', (req, res) => {
-  const range = parseRange({ days: 30 });
-  const k = kpis(range);
   const mine = listTickets({ assigneeId: req.user.id, status: 'open', sort: 'priority' }, { limit: 8 }).rows;
   const overdue = listTickets({ overdue: true, sort: 'due' }, { limit: 8 }).rows;
   const myCounts = one(`SELECT COUNT(*) open, SUM(priority IN ('Critical','High')) urgent FROM tickets
      WHERE assignee_id = ? AND status IN ('New','Open','In Progress','Pending')`, req.user.id);
-  res.render('agent/dashboard', { title: 'Dashboard', k, mine, overdue, myCounts });
+  res.render('agent/dashboard', { title: 'Dashboard', d: dashboardData(), mine, overdue, myCounts, tv: req.query.tv === '1' });
+});
+r.get('/agent/dashboard/data', (req, res) => {
+  res.set('Cache-Control', 'no-store').json(dashboardData());
 });
 
 const VIEWS = {

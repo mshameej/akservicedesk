@@ -1,10 +1,15 @@
-# IT Service Desk
+# Nexus · IT Service Desk
 
-A self-hosted service desk for receiving, acknowledging and resolving end-user requests through a **web portal**, **email** and an **AI chatbot**, with SLA tracking, an agent console, a knowledge base, and dashboards and reports.
+![Live dashboard](docs/screenshots/dashboard.png)
+
+**Nexus** is a self-hosted service desk for receiving, acknowledging and resolving end-user requests through a **web portal**, **email** and an **AI chatbot**, with SLA tracking, an agent console, a knowledge base, and dashboards and reports.
 
 Built with Node.js 22, Express and SQLite (built into Node), so there is no separate database server to run.
 
 ## Features
+
+**Your brand**
+- Company logo, product name, tagline and colours set in **Admin → Branding**, with a live preview; used on every page, the sign-in screen and in emails
 
 **Sign-in**
 - **Microsoft Entra ID (Office 365) single sign-on**; profile, department and office location come from Microsoft 365
@@ -24,7 +29,8 @@ Built with Node.js 22, Express and SQLite (built into Node), so there is no sepa
 - Inbound via IMAP polling **or** a webhook for inbound-parse services; outbound via SMTP
 
 **Agent console**
-- Dashboard: live KPIs, created-vs-resolved trend, backlog, "my tickets" and SLA breaches
+- **Live dashboard** (refreshes every minute): open backlog with its 30-day trend and priority split, KPI tiles with change against the previous 30 days and sparklines, created vs resolved, backlog age, a status board for each team (open now/closed, overdue, unassigned, SLA meters), agent workload, top categories and a live activity feed
+- **Wall display** mode for a TV in the IT office
 - Queues (mine / unassigned / open / overdue / resolved / all), filters, sorting, search, bulk updates
 - Ticket view: public replies and internal notes, canned responses, suggested KB articles, requester history, SLA timers and an activity log
 - **AI "Draft with AI"** reply and ticket summary (needs an API key)
@@ -44,6 +50,14 @@ Built with Node.js 22, Express and SQLite (built into Node), so there is no sepa
 - Export to CSV (opens in Excel) and Print / Save as PDF
 
 **Administration**: users and roles (requester / agent / admin), teams and regions, business-hours calendars and holidays, categories and routing, SLA targets, canned responses, and an email log with an inbound-email simulator.
+
+## Screenshots
+
+| Sign-in | Help Centre |
+|---|---|
+| ![Sign-in](docs/screenshots/login.png) | ![Help Centre](docs/screenshots/portal.png) |
+| **Teams & regions** | **Business hours** |
+| ![Teams](docs/screenshots/teams.png) | ![Business hours](docs/screenshots/hours.png) |
 
 ## Quick start
 
@@ -84,6 +98,18 @@ npm test
 ## Configuration
 
 All settings are environment variables; see `.env.example` for the full list.
+
+### Branding: name, logo and colours
+
+Open **Admin → Branding** to:
+
+- upload your **company logo** (PNG, SVG, JPG or WebP, up to 2 MB; a transparent PNG at least 400 px wide looks best, and emails can only show PNG/JPG/WebP);
+- set the **service desk name** (default *Nexus*), tagline, company name and the Help Centre welcome message;
+- choose the **accent** and **sidebar** colours; the page warns if white text on the accent colour would be hard to read.
+
+Changes apply immediately for everyone. Charts keep their own colour-blind-safe palette whatever brand colour you choose. `COMPANY_NAME` and `DESK_NAME` in `.env` are only first-run defaults.
+
+![Branding settings](docs/screenshots/branding.png)
 
 ### Microsoft Entra ID (Office 365) sign-in
 
@@ -151,6 +177,8 @@ src/
   server.js        starts the server and background jobs
   entra.js         Microsoft Entra ID sign-in (OIDC + PKCE, Graph profile)
   businessHours.js working-hours calendars, holidays, team routing
+  branding.js      name, logo and colours (Admin → Branding)
+  icons.js         line-icon set used by the templates
   tickets.js       ticket lifecycle, SLA, assignment, notifications
   inbound.js       email → ticket (IMAP poller and parser)
   mailer.js        outgoing email templates and SMTP

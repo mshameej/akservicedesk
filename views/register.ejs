@@ -1,7 +1,9 @@
 <%- include('partials/head') %>
-<div class="auth-wrap">
+<div class="auth-split">
+  <%- include('partials/auth-brand') %>
+  <main class="auth-main">
   <div class="auth-card">
-    <div class="logo"><span class="logo-mark">SD</span><%= config.deskName %></div>
+    <div class="auth-mobile-logo"><img class="mark" src="<%= brand.logoUrl || '/branding/mark.svg' %>" alt=""><strong><%= brand.name %></strong></div>
     <h1>Create your account</h1>
     <p class="muted small">If you've emailed us before, register with the same address to see those requests.</p>
     <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
@@ -14,5 +16,6 @@
     </form>
     <p class="small muted" style="margin-top:16px">Already registered? <a href="/login">Sign in</a></p>
   </div>
+  </main>
 </div>
 <%- include('partials/foot') %>

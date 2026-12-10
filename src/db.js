@@ -165,6 +165,10 @@ CREATE TABLE IF NOT EXISTS teams (
   locations TEXT,                                 -- comma-separated requester locations this team serves
   is_default INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
 CREATE TABLE IF NOT EXISTS oidc_states (
   state TEXT PRIMARY KEY,
   nonce TEXT NOT NULL,

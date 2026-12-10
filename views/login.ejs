@@ -1,9 +1,11 @@
 <%- include('partials/head') %>
-<div class="auth-wrap">
+<div class="auth-split">
+  <%- include('partials/auth-brand') %>
+  <main class="auth-main">
   <div class="auth-card">
-    <div class="logo"><span class="logo-mark">SD</span><div><%= config.deskName %><div class="small muted" style="font-weight:400"><%= config.companyName %></div></div></div>
-    <h1>Sign in</h1>
-    <p class="muted">Get help, track your requests and browse self-help articles.</p>
+    <div class="auth-mobile-logo"><img class="mark" src="<%= brand.logoUrl || '/branding/mark.svg' %>" alt=""><strong><%= brand.name %></strong></div>
+    <h1>Welcome back</h1>
+    <p class="muted">Sign in to <%= brand.name %> to get help and track your requests.</p>
     <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
     <% if (entraEnabled) { %>
       <a class="btn btn-ms btn-block" href="/auth/entra/login<%= next ? '?next=' + encodeURIComponent(next) : '' %>">
@@ -24,5 +26,6 @@
     <% if (allowRegister) { %><p class="small muted" style="margin-top:16px">New here? <a href="/register">Create an account</a></p><% } %>
     <p class="small muted" style="margin-top:16px">You can also email the service desk; you'll get a reference number by return.</p>
   </div>
+  </main>
 </div>
 <%- include('partials/foot') %>

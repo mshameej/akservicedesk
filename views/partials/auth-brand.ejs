@@ -1,0 +1,16 @@
+<aside class="auth-brand">
+  <div class="auth-brand-top">
+    <% if (brand.hasLogo) { %><span class="logo-tile lg"><img src="<%= brand.logoUrl %>" alt="<%= brand.company %>"></span><% } else { %><img class="mark lg" src="/branding/mark.svg?v=<%= brand.version %>" alt=""><% } %>
+  </div>
+  <div class="auth-brand-body">
+    <div class="eyebrow"><%= brand.company %></div>
+    <h2><%= brand.name %></h2>
+    <p class="lead"><%= brand.tagline || 'IT Service Desk' %>: one place to get help, track requests and find answers.</p>
+    <ul class="auth-points">
+      <li><%- h.icon('bolt') %><span><strong>Fast answers</strong> from the knowledge base and our virtual assistant, any time</span></li>
+      <li><%- h.icon('inbox') %><span><strong>Raise and track requests</strong> online or by email, with updates at every step</span></li>
+      <li><%- h.icon('shield') %><span><strong>Secure sign-in</strong> with your company account</span></li>
+    </ul>
+  </div>
+  <div class="auth-brand-foot">© <%= new Date().getFullYear() %> <%= brand.company %></div>
+</aside>

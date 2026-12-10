@@ -1,30 +1,76 @@
 <%- include('../partials/head', { area: 'agent' }) %>
-<div class="page-head"><div><h1>Good <%= new Date().getUTCHours() < 12 ? 'morning' : new Date().getUTCHours() < 18 ? 'afternoon' : 'evening' %>, <%= user.name.split(' ')[0] %></h1>
-  <p class="muted">You have <strong><%= myCounts.open || 0 %></strong> open tickets, <strong><%= myCounts.urgent || 0 %></strong> of them high priority or above.</p></div>
-  <a class="btn" href="/agent/reports">Full reports →</a></div>
-<div class="kpis">
-  <a class="kpi" href="/agent/tickets?view=open"><div class="label">Open backlog</div><div class="value"><%= k.openNow %></div><div class="sub">all active tickets</div></a>
-  <a class="kpi <%= k.unassigned ? 'alert-kpi' : '' %>" href="/agent/tickets?view=unassigned"><div class="label">Unassigned</div><div class="value"><%= k.unassigned %></div><div class="sub">need an owner</div></a>
-  <a class="kpi <%= k.overdueNow ? 'alert-kpi' : '' %>" href="/agent/tickets?view=overdue"><div class="label">SLA overdue</div><div class="value"><%= k.overdueNow %></div><div class="sub">response or resolution</div></a>
-  <div class="kpi"><div class="label">Created · 30 days</div><div class="value"><%= k.created %></div><div class="sub"><%= k.resolved %> resolved</div></div>
-  <div class="kpi"><div class="label">First response</div><div class="value"><%= h.fmtMins(k.avgFirstResponseMins) %></div><div class="sub"><%= k.responseSla ?? '—' %>% within SLA</div></div>
-  <div class="kpi"><div class="label">Resolution time</div><div class="value"><%= k.avgResolutionHours ?? '—' %>h</div><div class="sub"><%= k.resolutionSla ?? '—' %>% within SLA</div></div>
-  <div class="kpi"><div class="label">Customer satisfaction</div><div class="value"><%= k.csatAvg ?? '—' %><span class="small muted">/5</span></div><div class="sub"><%= k.csatResponses %> ratings · <%= k.csatPct ?? '—' %>% happy</div></div>
-</div>
-<div class="charts" id="charts" data-src="/agent/reports/data?days=14" data-set="dashboard">
-  <div class="card"><p class="chart-title">Created vs resolved, last 14 days</p><p class="chart-sub">Tickets per day</p><div class="chart-box"><canvas id="c-trend" aria-label="Created vs resolved per day"></canvas></div></div>
-  <div class="card"><p class="chart-title">Open backlog by status</p><p class="chart-sub">Tickets now</p><div class="chart-box"><canvas id="c-backlog" aria-label="Backlog by status"></canvas></div></div>
-</div>
-<div class="charts">
-  <div class="card">
-    <div class="card-head"><h2>My open tickets</h2><a class="small" href="/agent/tickets?view=mine">View all</a></div>
-    <% if (!mine.length) { %><div class="empty">Nothing assigned to you. 🎉</div><% } else { %>
-    <table class="table"><tbody><% for (const t of mine) { %><tr><%- include('_row', { t }) %></tr><% } %></tbody></table><% } %>
+<script type="application/json" id="dash-data"><%- JSON.stringify(d).replace(/</g, '\\u003c') %></script>
+<div class="dash <%= tv ? 'tv' : '' %>" id="dash" data-src="/agent/dashboard/data">
+  <div class="page-head dash-head">
+    <div>
+      <div class="eyebrow"><%= brand.company %> · Service desk overview</div>
+      <h1><span id="greeting">Hello</span>, <%= user.name.split(' ')[0] %></h1>
+      <p class="muted">You have <strong><%= myCounts.open || 0 %></strong> open ticket<%= myCounts.open === 1 ? '' : 's' %><%= myCounts.urgent ? ', ' + myCounts.urgent + ' high priority or above' : '' %>. Figures cover the last 30 days, compared with the 30 days before.</p>
+    </div>
+    <div class="dash-tools">
+      <span class="live" id="live"><span class="pulse"></span><span id="updated">Live</span></span>
+      <a class="btn btn-sm" href="<%= tv ? '/agent' : '/agent?tv=1' %>" title="Full-screen view for a wall display"><%- h.icon('tv') %> <%= tv ? 'Exit wall display' : 'Wall display' %></a>
+      <a class="btn btn-sm" href="/agent/reports"><%- h.icon('chart') %> Full reports</a>
+    </div>
   </div>
-  <div class="card">
-    <div class="card-head"><h2>Overdue across the desk</h2><a class="small" href="/agent/tickets?view=overdue">View all</a></div>
-    <% if (!overdue.length) { %><div class="empty">No SLA breaches right now.</div><% } else { %>
-    <table class="table"><tbody><% for (const t of overdue) { %><tr><%- include('_row', { t }) %></tr><% } %></tbody></table><% } %>
+
+  <div class="dash-top">
+    <section class="card hero-card" aria-labelledby="hero-label">
+      <div class="hero-label" id="hero-label">Open tickets now</div>
+      <div class="hero-row">
+        <div class="hero-figure" id="hero-value">–</div>
+        <div class="hero-spark"><svg id="hero-spark" class="spark" viewBox="0 0 160 44" preserveAspectRatio="none" role="img" aria-label="Open backlog, last 30 days"></svg><div class="spark-cap">backlog, last 30 days</div></div>
+      </div>
+      <div class="seg" id="hero-seg" role="img"></div>
+      <div class="seg-legend" id="hero-seg-legend"></div>
+      <div class="mini-stats" id="mini-stats"></div>
+    </section>
+    <section class="kpi-grid" id="kpi-grid" aria-label="Key figures, last 30 days"></section>
+  </div>
+
+  <div class="dash-row two-one">
+    <section class="card">
+      <div class="card-head"><div><h2>Created vs resolved</h2><p class="chart-sub">Tickets per day, last 30 days</p></div></div>
+      <div class="chart-box"><canvas id="c-trend" aria-label="Tickets created and resolved per day, last 30 days"></canvas></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><div><h2>Backlog age</h2><p class="chart-sub">Open tickets by time since raised</p></div></div>
+      <div class="chart-box"><canvas id="c-aging" aria-label="Open tickets by age"></canvas></div>
+    </section>
+  </div>
+
+  <section class="dash-section">
+    <div class="section-head"><h2>Teams</h2><a class="small" href="/admin/teams">Manage teams <%- h.icon('arrowRight') %></a></div>
+    <div class="team-board" id="team-board"></div>
+  </section>
+
+  <div class="dash-row three">
+    <section class="card">
+      <div class="card-head"><div><h2>Agent workload</h2><p class="chart-sub">Open tickets assigned to each agent</p></div></div>
+      <div class="hbars" id="workload"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><div><h2>Top categories</h2><p class="chart-sub">Tickets raised, last 30 days</p></div></div>
+      <div class="hbars" id="categories"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><div><h2>Live activity</h2><p class="chart-sub">Latest changes across the desk</p></div></div>
+      <ul class="feed" id="feed"></ul>
+    </section>
+  </div>
+
+  <div class="dash-row two no-tv">
+    <section class="card">
+      <div class="card-head"><h2>My open tickets</h2><a class="small" href="/agent/tickets?view=mine">View all <%- h.icon('arrowRight') %></a></div>
+      <% if (!mine.length) { %><div class="empty"><%- h.icon('checkCircle', 'empty-icon') %><div>Nothing assigned to you right now.</div></div><% } else { %>
+      <table class="table"><tbody><% for (const t of mine) { %><tr><%- include('_row', { t }) %></tr><% } %></tbody></table><% } %>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Overdue across the desk</h2><a class="small" href="/agent/tickets?view=overdue">View all <%- h.icon('arrowRight') %></a></div>
+      <% if (!overdue.length) { %><div class="empty"><%- h.icon('checkCircle', 'empty-icon') %><div>No SLA breaches right now.</div></div><% } else { %>
+      <table class="table"><tbody><% for (const t of overdue) { %><tr><%- include('_row', { t }) %></tr><% } %></tbody></table><% } %>
+    </section>
   </div>
 </div>
-<%- include('../partials/foot', { area: 'agent', scripts: ['/static/vendor/chart.js', '/static/js/charts.js'] }) %>
+<div class="tip hidden" id="tip" role="tooltip"></div>
+<%- include('../partials/foot', { area: 'agent', scripts: ['/static/vendor/chart.js', '/static/js/dashboard.js'] }) %>

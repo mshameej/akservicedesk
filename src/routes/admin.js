@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
+import multer from 'multer';
 import { one, all, run, now } from '../db.js';
 import { requireAdmin, hashPassword } from '../auth.js';
 import { processInboundEmail } from '../inbound.js';
@@ -8,6 +9,7 @@ import { aiEnabled } from '../chatbot.js';
 import { entraEnabled } from '../entra.js';
 import { config } from '../config.js';
 import { ticketNumber } from '../tickets.js';
+import { brand, saveBranding, saveLogo, removeLogo, brandingStatus } from '../branding.js';
 import {
   WEEKDAYS, isValidTimezone, loadSchedule, isOpen, describeSchedule,
 } from '../businessHours.js';
@@ -19,6 +21,29 @@ const r = Router();
 r.use('/admin', requireAdmin);
 
 r.get('/admin', (req, res) => res.redirect('/admin/users'));
+
+// ------------------------------------------------------------------ branding
+const logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } }).single('logo');
+const brandingPage = (res, extra = {}) => res.render('admin/branding', { title: 'Branding', b: brand(), status: brandingStatus(), flash: null, error: null, ...extra });
+
+r.get('/admin/branding', (req, res) => brandingPage(res, { flash: req.query.flash || null }));
+r.post('/admin/branding', (req, res) => {
+  try {
+    saveBranding(req.body);
+    res.redirect('/admin/branding?flash=Branding saved');
+  } catch (e) { brandingPage(res.status(400), { error: e.message }); }
+});
+r.post('/admin/branding/logo', (req, res) => {
+  logoUpload(req, res, (err) => {
+    try {
+      if (err) throw new Error(err.code === 'LIMIT_FILE_SIZE' ? 'The logo must be 2 MB or smaller.' : err.message);
+      if (!req.file) throw new Error('Choose an image file to upload.');
+      saveLogo(req.file.buffer);
+      res.redirect('/admin/branding?flash=Logo updated');
+    } catch (e) { brandingPage(res.status(400), { error: e.message }); }
+  });
+});
+r.post('/admin/branding/logo/delete', (req, res) => { removeLogo(); res.redirect('/admin/branding?flash=Logo removed'); });
 
 r.get('/admin/users', (req, res) => {
   const role = ['requester', 'agent', 'admin'].includes(req.query.role) ? req.query.role : null;

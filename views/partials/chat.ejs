@@ -1,8 +1,8 @@
-<button class="chat-launcher" id="chat-launcher" aria-label="Open virtual agent chat" title="Chat with the virtual agent">💬</button>
+<button class="chat-launcher" id="chat-launcher" aria-label="Open virtual agent chat" title="Chat with the virtual agent"><%- h.icon('chat') %></button>
 <section class="chat-panel hidden" id="chat-panel" aria-label="Virtual agent" data-name="<%= user.name.split(' ')[0] %>" data-prefix="<%= config.ticketPrefix %>">
   <div class="chat-head">
-    <span class="logo-mark" style="width:30px;height:30px;font-size:13px">AI</span>
-    <div class="title"><strong>Virtual Agent</strong><span><%= aiEnabled ? 'AI assistant · usually instant' : 'Self-service assistant' %></span></div>
+    <span class="bot-mark"><%- h.icon('sparkle') %></span>
+    <div class="title"><strong><%= brand.name %> Assistant</strong><span><%= aiEnabled ? 'AI assistant · usually instant' : 'Self-service assistant' %></span></div>
     <button type="button" id="chat-reset" title="Start a new conversation">New chat</button>
     <button type="button" id="chat-close" aria-label="Close chat">✕</button>
   </div>

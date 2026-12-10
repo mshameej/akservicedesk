@@ -4,8 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import './db.js';
 import { bootstrap } from './bootstrap.js';
+import { initBranding, brand, themeCss, markSvg, logoFile } from './branding.js';
 import { loadUser, requireLogin, sameOrigin, isStaff } from './auth.js';
 import { esc, markdown, nl2br, fmtDate, fmtDay, timeAgo, slug, fmtMins } from './util.js';
+import { icon } from './icons.js';
 import { chat, resetConversation, aiEnabled } from './chatbot.js';
 import { searchKb } from './kb.js';
 import { processInboundEmail } from './inbound.js';
@@ -16,6 +18,7 @@ import adminRoutes from './routes/admin.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 bootstrap();
+initBranding();
 
 export const app = express();
 app.set('view engine', 'ejs');
@@ -32,15 +35,26 @@ app.use((req, res, next) => {
 });
 app.use('/static', express.static(path.join(here, '..', 'public'), { maxAge: '1h' }));
 app.get('/static/vendor/chart.js', (req, res) => res.sendFile(path.join(here, '..', 'node_modules', 'chart.js', 'dist', 'chart.umd.min.js')));
+// Branding assets (public: the sign-in page and emails use them).
+app.get('/branding/theme.css', (req, res) => { res.type('text/css').set('Cache-Control', 'public, max-age=86400').send(themeCss()); });
+app.get('/branding/mark.svg', (req, res) => { res.type('image/svg+xml').set('Cache-Control', 'public, max-age=86400').send(markSvg()); });
+app.get('/branding/logo', (req, res) => {
+  const f = logoFile();
+  if (!f) return res.redirect('/branding/mark.svg');
+  // An SVG opened directly must not be able to run anything.
+  res.set({ 'Content-Type': f.type, 'Cache-Control': 'public, max-age=86400', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
+  res.sendFile(f.file);
+});
 app.use(express.urlencoded({ extended: false, limit: '2mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use(loadUser);
 app.use(sameOrigin);
 
 app.locals.config = config;
-app.locals.h = { esc, markdown, nl2br, fmtDate, fmtDay, timeAgo, slug, fmtMins, isStaff };
+app.locals.h = { esc, markdown, nl2br, fmtDate, fmtDay, timeAgo, slug, fmtMins, isStaff, icon, initials: (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() };
 app.locals.aiEnabled = aiEnabled;
-app.use((req, res, next) => { res.locals.path = req.path; res.locals.title = ''; next(); });
+Object.defineProperty(app.locals, 'brand', { get: brand, enumerable: true });
+app.use((req, res, next) => { res.locals.path = req.path; res.locals.title = ''; res.locals.brand = brand(); next(); });
 
 app.use(authRoutes);
 app.use(portalRoutes);

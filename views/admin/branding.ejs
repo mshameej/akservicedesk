@@ -1,0 +1,70 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Branding</h1>
+  <p class="muted">Your service desk's name, company logo and colours. They appear on every page, on the sign-in screen and in emails.</p></div></div>
+<% if (flash) { %><div class="alert alert-ok"><%= flash %></div><% } %>
+<% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+
+<div class="brand-grid">
+  <div>
+    <section class="card">
+      <h2>Company logo</h2>
+      <div class="logo-drop">
+        <div class="logo-preview"><img src="<%= b.logoUrl || '/branding/mark.svg?v=' + b.version %>" alt="Current logo"></div>
+        <div>
+          <form method="post" action="/admin/branding/logo" enctype="multipart/form-data">
+            <input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" required aria-label="Logo file">
+            <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-primary btn-sm" type="submit">Upload logo</button>
+            </div>
+          </form>
+          <% if (b.hasLogo) { %><form method="post" action="/admin/branding/logo/delete" style="margin-top:8px"><button class="btn btn-sm btn-danger" type="submit">Remove logo</button></form><% } %>
+        </div>
+      </div>
+      <p class="small muted">PNG, SVG, JPG or WebP up to 2 MB. A logo with a transparent background, at least 400 px wide, looks best. It is shown on a white background, so a full-colour version works. Emails can't display SVG, so upload a PNG if you want the logo in emails too. <%= b.hasLogo ? '' : 'Until you upload one, the built-in ' + b.name + ' mark is used.' %></p>
+    </section>
+
+    <form class="card" method="post" action="/admin/branding" id="brand-form">
+      <h2>Name and colours</h2>
+      <div class="grid-2">
+        <div class="field"><label for="name">Service desk name</label><input id="name" name="name" type="text" value="<%= b.name %>" maxlength="60" required>
+          <div class="hint">The product name staff see, e.g. Nexus</div></div>
+        <div class="field"><label for="tagline">Tagline</label><input id="tagline" name="tagline" type="text" value="<%= b.tagline %>" maxlength="60">
+          <div class="hint">Shown under the name, e.g. IT Service Desk</div></div>
+      </div>
+      <div class="field"><label for="company">Company name</label><input id="company" name="company" type="text" value="<%= b.company %>" maxlength="60" required></div>
+      <div class="field"><label for="welcome">Help Centre welcome message</label><input id="welcome" name="welcome" type="text" value="<%= b.welcome %>" maxlength="200"></div>
+      <div class="grid-2">
+        <div class="field"><label for="accent">Accent colour</label>
+          <div class="color-row"><input type="color" id="accent-pick" value="<%= b.accent %>" aria-label="Pick accent colour"><input type="text" id="accent" name="accent" value="<%= b.accent %>" pattern="#[0-9a-fA-F]{6}" required></div>
+          <div class="swatches" data-target="accent">
+            <% for (const c of ['#1a6dd6', '#0f6cbd', '#007a73', '#0a7d4f', '#6a4ce2', '#c2410c', '#be123c']) { %><button type="button" style="background:<%= c %>" data-color="<%= c %>" aria-label="Use <%= c %>"></button><% } %>
+          </div>
+          <div class="hint">Buttons, links and highlights. <% if (status.accentContrast < 4.5) { %><span class="tone-warn"><%- h.icon('alert') %>White text on this colour is hard to read (<%= status.accentContrast %>:1); choose a darker shade.</span><% } %></div></div>
+        <div class="field"><label for="sidebar">Sidebar colour</label>
+          <div class="color-row"><input type="color" id="sidebar-pick" value="<%= b.sidebar %>" aria-label="Pick sidebar colour"><input type="text" id="sidebar" name="sidebar" value="<%= b.sidebar %>" pattern="#[0-9a-fA-F]{6}" required></div>
+          <div class="swatches" data-target="sidebar">
+            <% for (const c of ['#0f1b33', '#111827', '#1e293b', '#0b2a3c', '#1f1147', '#2b1a12']) { %><button type="button" style="background:<%= c %>" data-color="<%= c %>" aria-label="Use <%= c %>"></button><% } %>
+          </div>
+          <div class="hint">A dark shade works best.</div></div>
+      </div>
+      <button class="btn btn-primary" type="submit">Save branding</button>
+    </form>
+  </div>
+
+  <section class="card">
+    <h2>Preview</h2>
+    <div class="preview-frame" id="preview" style="--pv-accent:<%= b.accent %>;--pv-sidebar:<%= b.sidebar %>">
+      <div class="preview-side">
+        <div class="pv-brand"><% if (b.hasLogo) { %><img src="<%= b.logoUrl %>" alt=""><% } else { %><img src="/branding/mark.svg?v=<%= b.version %>" alt="" style="width:24px;height:24px;padding:0;background:none"><span id="pv-name"><%= b.name %></span><% } %></div>
+        <div class="pv-nav on"></div><div class="pv-nav"></div><div class="pv-nav"></div><div class="pv-nav"></div><div class="pv-nav" style="width:70%"></div>
+      </div>
+      <div class="preview-main">
+        <strong id="pv-title"><%= b.name %> · <%= b.company %></strong>
+        <span class="pv-btn">New ticket</span>
+        <div class="pv-card"></div><div class="pv-card"></div>
+      </div>
+    </div>
+    <p class="small muted" style="margin-top:12px">Changes apply to everyone as soon as you save. Charts keep their own colour-blind-safe palette so they stay readable whatever brand colour you choose.</p>
+  </section>
+</div>
+<%- include('../partials/foot', { area: 'agent', scripts: ['/static/js/branding.js'] }) %>

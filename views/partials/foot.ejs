@@ -4,6 +4,12 @@
 </div>
 <% } else if (typeof area !== 'undefined' && area === 'portal') { %>
 </main>
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>© <%= new Date().getFullYear() %> <%= brand.company %></span>
+    <span><%= brand.name %> <%= brand.tagline %> · <a href="/portal/kb">Knowledge base</a> · <a href="/portal/new">Contact IT</a></span>
+  </div>
+</footer>
 <%- include('chat') %>
 <% } %>
 <% if (typeof scripts !== 'undefined') { for (const s of scripts) { %><script src="<%= s %>"></script>

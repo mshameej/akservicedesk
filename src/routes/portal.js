@@ -5,7 +5,7 @@ import { config } from '../config.js';
 import { requireLogin, isStaff } from '../auth.js';
 import { upload, saveUploads } from '../upload.js';
 import { searchKb } from '../kb.js';
-import { knownLocations } from '../businessHours.js';
+import { knownLocations, routeTeam, scheduleForTeam, describeSchedule, isOpen } from '../businessHours.js';
 import {
   createTicket, getTicket, listTickets, addComment, getConversation, updateTicket, setSatisfaction, PRIORITIES, TYPES,
 } from '../tickets.js';
@@ -20,8 +20,12 @@ r.get('/portal', (req, res) => {
   const counts = one(`SELECT SUM(status IN ('New','Open','In Progress','Pending')) open,
       SUM(status = 'Resolved') resolved FROM tickets WHERE requester_id = ?`, req.user.id);
   const popular = all('SELECT id, title FROM kb_articles WHERE published = 1 ORDER BY views DESC LIMIT 6');
-  const categories = all('SELECT * FROM categories ORDER BY name');
-  res.render('portal/home', { title: 'Help centre', recent, counts, popular, categories });
+  const categories = all(`SELECT c.*, (SELECT COUNT(*) FROM kb_articles a WHERE a.category_id = c.id AND a.published = 1) articles
+     FROM categories c ORDER BY name`);
+  const teamId = routeTeam(req.user.location, null);
+  const sched = scheduleForTeam(teamId);
+  const support = sched ? { text: describeSchedule(sched), open: isOpen(sched) } : null;
+  res.render('portal/home', { title: 'Help Centre', recent, counts, popular, categories, support });
 });
 
 r.get('/portal/new', (req, res) => {
