@@ -1,0 +1,19 @@
+<%- include('../partials/head', { area: 'portal' }) %>
+<div class="page-head"><div><h1>Knowledge base</h1><p class="muted">Guides and answers to common questions.</p></div></div>
+<form class="card" action="/portal/kb" method="get" style="display:flex;gap:8px">
+  <input type="search" name="q" value="<%= q %>" placeholder="Search articles…" aria-label="Search articles">
+  <button class="btn btn-primary" type="submit">Search</button>
+</form>
+<div class="cols">
+  <div class="card">
+    <% if (q) { %><h2>Results for “<%= q %>”</h2><% } %>
+    <% if (!results.length) { %><div class="empty">No articles found. <a href="/portal/new">Submit a request</a> or ask the virtual agent.</div><% } %>
+    <ul class="list-plain"><% for (const a of results) { %>
+      <li><a href="/portal/kb/<%= a.id %>"><strong><%= a.title %></strong></a> <span class="badge plain small"><%= a.category || 'General' %></span>
+        <div class="small muted"><%= String(a.excerpt).replace(/[#*`]/g, '') %>…</div></li><% } %></ul>
+  </div>
+  <div class="card"><h2>Topics</h2><ul class="list-plain">
+    <li><a href="/portal/kb" <%- !cat && !q ? 'style="font-weight:600"' : '' %>>All articles</a></li>
+    <% for (const c of categories) { %><li><a href="/portal/kb?category=<%= c.id %>" <%- cat === c.id ? 'style="font-weight:600"' : '' %>><%= c.name %></a></li><% } %></ul></div>
+</div>
+<%- include('../partials/foot', { area: 'portal' }) %>

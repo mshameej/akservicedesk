@@ -1,0 +1,32 @@
+<%- include('../partials/head', { area: 'portal' }) %>
+<div class="page-head"><div><h1>Submit a request</h1><p class="muted">Tell us what you need. You'll get a reference number and email updates.</p></div></div>
+<div class="cols">
+  <form class="card" method="post" action="/portal/new" enctype="multipart/form-data">
+    <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+    <div class="grid-2">
+      <div class="field"><label for="type">What kind of request?</label>
+        <select id="type" name="type"><% for (const t of TYPES.filter(x => !['Problem','Change'].includes(x))) { %><option <%= form.type === t ? 'selected' : '' %>><%= t %></option><% } %></select></div>
+      <div class="field"><label for="category_id">Category</label>
+        <select id="category_id" name="category_id"><option value="">Choose…</option><% for (const c of categories) { %><option value="<%= c.id %>" <%= String(form.category_id) === String(c.id) ? 'selected' : '' %>><%= c.name %></option><% } %></select></div>
+    </div>
+    <div class="field"><label for="subject">Subject</label><input id="subject" type="text" name="subject" maxlength="200" value="<%= form.subject || '' %>" required placeholder="Short summary, e.g. Outlook keeps asking for my password"></div>
+    <div id="kb-suggest" class="kb-suggest hidden" aria-live="polite"></div>
+    <div class="field"><label for="description">Description</label><textarea id="description" name="description" required rows="7" placeholder="What happened? Any error message? When did it start? Who is affected?"><%= form.description || '' %></textarea></div>
+    <div class="grid-2">
+      <div class="field"><label for="priority">Impact</label>
+        <select id="priority" name="priority">
+          <option value="Low" <%= form.priority === 'Low' ? 'selected' : '' %>>Low – minor inconvenience</option>
+          <option value="Medium" <%= form.priority === 'Medium' ? 'selected' : '' %>>Medium – I can work with a workaround</option>
+          <option value="High" <%= form.priority === 'High' ? 'selected' : '' %>>High – I cannot work</option>
+        </select></div>
+      <div class="field"><label for="files">Attachments</label><input id="files" type="file" name="files" multiple><div class="hint">Up to 5 files, 10 MB each. Screenshots help.</div></div>
+    </div>
+    <button class="btn btn-primary" type="submit">Submit request</button>
+  </form>
+  <div class="card">
+    <h2>Before you submit</h2>
+    <p class="muted small">Many issues can be fixed in minutes with our guides. As you type a subject we'll suggest relevant articles.</p>
+    <p class="muted small"><strong>Something urgent?</strong> If many people are affected or there is a security concern (e.g. you clicked a suspicious link), choose <em>High</em> and mention it in the subject.</p>
+  </div>
+</div>
+<%- include('../partials/foot', { area: 'portal', scripts: ['/static/js/portal.js'] }) %>

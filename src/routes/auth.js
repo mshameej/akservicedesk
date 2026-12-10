@@ -1,0 +1,111 @@
+import { Router } from 'express';
+import { one, run, now } from '../db.js';
+import { config } from '../config.js';
+import {
+  createSession, destroySession, verifyPassword, hashPassword, requireLogin, isStaff,
+} from '../auth.js';
+
+const r = Router();
+
+// Basic brute-force protection: max 10 failed logins per IP+email per 15 minutes.
+const failures = new Map();
+const tooMany = (key) => {
+  const f = failures.get(key);
+  return f && f.count >= 10 && Date.now() - f.first < 15 * 60000;
+};
+const fail = (key) => {
+  const f = failures.get(key);
+  if (!f || Date.now() - f.first > 15 * 60000) failures.set(key, { count: 1, first: Date.now() });
+  else f.count++;
+};
+
+const safeNext = (n) => (typeof n === 'string' && n.startsWith('/') && !n.startsWith('//') ? n : null);
+const home = (u) => (isStaff(u) ? '/agent' : '/portal');
+
+r.get('/', (req, res) => res.redirect(req.user ? home(req.user) : '/login'));
+
+r.get('/login', (req, res) => {
+  if (req.user) return res.redirect(home(req.user));
+  res.render('login', { title: 'Sign in', next: safeNext(req.query.next), error: null, email: '' });
+});
+
+r.post('/login', (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const key = `${req.ip}|${email}`;
+  const next = safeNext(req.body.next);
+  if (tooMany(key)) {
+    return res.status(429).render('login', { title: 'Sign in', next, email, error: 'Too many attempts. Please wait 15 minutes and try again.' });
+  }
+  const u = one('SELECT * FROM users WHERE email = ? AND active = 1', email);
+  if (!u || !verifyPassword(String(req.body.password || ''), u.password_hash)) {
+    fail(key);
+    return res.status(401).render('login', { title: 'Sign in', next, email, error: 'Incorrect email or password.' });
+  }
+  failures.delete(key);
+  createSession(res, u.id);
+  res.redirect(next || home(u));
+});
+
+r.post('/logout', (req, res) => {
+  destroySession(req, res);
+  res.redirect('/login');
+});
+
+r.get('/register', (req, res) => {
+  if (!config.allowSelfRegistration) return res.redirect('/login');
+  res.render('register', { title: 'Create account', error: null, form: {} });
+});
+
+r.post('/register', (req, res) => {
+  if (!config.allowSelfRegistration) return res.redirect('/login');
+  const form = {
+    name: String(req.body.name || '').trim(), email: String(req.body.email || '').trim().toLowerCase(),
+    department: String(req.body.department || '').trim(),
+  };
+  const password = String(req.body.password || '');
+  let error = null;
+  if (!form.name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email)) error = 'Please enter your name and a valid email address.';
+  else if (password.length < 8) error = 'Password must be at least 8 characters.';
+  else if (process.env.ALLOWED_EMAIL_DOMAINS
+    && !process.env.ALLOWED_EMAIL_DOMAINS.split(',').map((d) => d.trim().toLowerCase()).includes(form.email.split('@')[1])) {
+    error = 'Please register with your company email address.';
+  }
+  const existing = !error && one('SELECT * FROM users WHERE email = ?', form.email);
+  if (existing && existing.password_hash) error = 'An account with this email already exists. Please sign in.';
+  if (error) return res.status(400).render('register', { title: 'Create account', error, form });
+
+  let id;
+  if (existing) {
+    // Account auto-created from an inbound email: let the person claim it.
+    run('UPDATE users SET name = ?, department = ?, password_hash = ? WHERE id = ?', form.name, form.department, hashPassword(password), existing.id);
+    id = existing.id;
+  } else {
+    id = Number(run('INSERT INTO users (name, email, password_hash, role, department, created_at) VALUES (?,?,?,?,?,?)',
+      form.name, form.email, hashPassword(password), 'requester', form.department, now()).lastInsertRowid);
+  }
+  createSession(res, id);
+  res.redirect('/portal');
+});
+
+r.get('/profile', requireLogin, (req, res) => res.render('profile', { title: 'My profile', msg: null, error: null }));
+
+r.post('/profile', requireLogin, (req, res) => {
+  const name = String(req.body.name || '').trim() || req.user.name;
+  run('UPDATE users SET name = ?, department = ?, phone = ? WHERE id = ?', name, String(req.body.department || ''), String(req.body.phone || ''), req.user.id);
+  let error = null;
+  let msg = 'Profile updated.';
+  if (req.body.new_password) {
+    const u = one('SELECT password_hash FROM users WHERE id = ?', req.user.id);
+    if (!verifyPassword(String(req.body.current_password || ''), u.password_hash)) { error = 'Current password is incorrect.'; msg = null; }
+    else if (String(req.body.new_password).length < 8) { error = 'New password must be at least 8 characters.'; msg = null; }
+    else {
+      run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(String(req.body.new_password)), req.user.id);
+      run('DELETE FROM sessions WHERE user_id = ? AND token != ?', req.user.id, req.sessionToken);
+      msg = 'Profile and password updated.';
+    }
+  }
+  res.locals.user = { ...req.user, ...one('SELECT name, department, phone FROM users WHERE id = ?', req.user.id) };
+  res.render('profile', { title: 'My profile', msg, error });
+});
+
+export default r;

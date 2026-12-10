@@ -1,0 +1,12 @@
+<% if (typeof area !== 'undefined' && area === 'agent') { %>
+    </div>
+  </div>
+</div>
+<% } else if (typeof area !== 'undefined' && area === 'portal') { %>
+</main>
+<%- include('chat') %>
+<% } %>
+<% if (typeof scripts !== 'undefined') { for (const s of scripts) { %><script src="<%= s %>"></script>
+<% } } %>
+</body>
+</html>

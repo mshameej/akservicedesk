@@ -1,0 +1,18 @@
+<%- include('partials/head') %>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="logo"><span class="logo-mark">SD</span><%= config.deskName %></div>
+    <h1>Create your account</h1>
+    <p class="muted small">If you've emailed us before, register with the same address to see those requests.</p>
+    <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+    <form method="post" action="/register">
+      <div class="field"><label for="name">Full name</label><input id="name" type="text" name="name" value="<%= form.name || '' %>" required></div>
+      <div class="field"><label for="email">Work email</label><input id="email" type="email" name="email" value="<%= form.email || '' %>" required autocomplete="username"></div>
+      <div class="field"><label for="department">Department</label><input id="department" type="text" name="department" value="<%= form.department || '' %>"></div>
+      <div class="field"><label for="password">Password</label><input id="password" type="password" name="password" minlength="8" required autocomplete="new-password"><div class="hint">At least 8 characters.</div></div>
+      <button class="btn btn-primary btn-block" type="submit">Create account</button>
+    </form>
+    <p class="small muted" style="margin-top:16px">Already registered? <a href="/login">Sign in</a></p>
+  </div>
+</div>
+<%- include('partials/foot') %>

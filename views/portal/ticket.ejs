@@ -1,0 +1,62 @@
+<%- include('../partials/head', { area: 'portal' }) %>
+<% if (created) { %><div class="alert alert-ok">Thanks! Your request <strong><%= t.number %></strong> has been logged. We've emailed you a confirmation.</div><% } %>
+<div class="page-head">
+  <div><div class="muted small"><a href="/portal/tickets">My requests</a> / <%= t.number %></div><h1><%= t.subject %></h1></div>
+  <div><span class="badge st-<%= h.slug(t.status) %>"><%= t.status %></span></div>
+</div>
+<div class="ticket-layout">
+  <div>
+    <div class="thread">
+      <div class="msg">
+        <div class="msg-head"><span><span class="avatar"><%= t.requester_name[0] %></span><strong><%= t.requester_name %></strong> opened this request</span><span class="muted"><%= h.fmtDate(t.created_at) %></span></div>
+        <div class="msg-body"><%- h.nl2br(t.description) %>
+          <div><% for (const a of ticketAttachments) { %><a class="attach" href="/attachments/<%= a.id %>">📎 <%= a.filename %></a><% } %></div></div>
+      </div>
+      <% comments.forEach((c, i) => { %>
+      <div class="msg <%= c.author_role !== 'requester' ? 'staff' : '' %>" <%- i === comments.length - 1 ? 'id="latest"' : '' %>>
+        <div class="msg-head"><span><span class="avatar"><%= (c.author_name || '?')[0] %></span><strong><%= c.author_name %></strong><%= c.author_role !== 'requester' ? ' · ' + config.deskName : '' %></span><span class="muted"><%= h.fmtDate(c.created_at) %></span></div>
+        <div class="msg-body"><%- h.nl2br(c.body) %><div><% for (const a of c.attachments) { %><a class="attach" href="/attachments/<%= a.id %>">📎 <%= a.filename %></a><% } %></div></div>
+      </div>
+      <% }) %>
+    </div>
+    <% if (t.status !== 'Closed') { %>
+    <form class="card composer" method="post" action="/portal/tickets/<%= t.id %>/reply" enctype="multipart/form-data" style="margin-top:16px">
+      <label for="body">Add a reply</label>
+      <textarea id="body" name="body" placeholder="<%= t.status === 'Resolved' ? 'Still having trouble? Reply here and we will reopen your request.' : 'Add more details or answer a question from the team…' %>"></textarea>
+      <div class="bar"><input type="file" name="files" multiple><button class="btn btn-primary" type="submit">Send reply</button></div>
+    </form>
+    <% } else { %><div class="alert alert-info" style="margin-top:16px">This request is closed. Need more help? <a href="/portal/new">Submit a new request</a>.</div><% } %>
+
+    <% if (['Resolved','Closed'].includes(t.status)) { %>
+    <div class="card" id="feedback">
+      <% if (t.satisfaction) { %>
+        <h2>Thank you for your feedback</h2><p class="muted">You rated this <%= t.satisfaction %>/5.</p>
+      <% } else { %>
+      <h2>How did we do?</h2>
+      <form method="post" action="/portal/tickets/<%= t.id %>/feedback">
+        <div class="stars"><% for (let s = 5; s >= 1; s--) { %><input type="radio" name="rating" value="<%= s %>" id="r<%= s %>" required><label for="r<%= s %>" title="<%= s %> stars">★</label><% } %></div>
+        <div class="field" style="margin-top:8px"><textarea name="comment" placeholder="Anything we could do better? (optional)" style="min-height:70px"></textarea></div>
+        <button class="btn btn-primary" type="submit">Submit feedback</button>
+      </form>
+      <% } %>
+    </div>
+    <% } %>
+  </div>
+  <aside class="card">
+    <dl class="props" style="margin:0">
+      <dt>Reference</dt><dd><strong><%= t.number %></strong></dd>
+      <dt>Status</dt><dd><span class="badge st-<%= h.slug(t.status) %>"><%= t.status %></span></dd>
+      <dt>Priority</dt><dd><%= t.priority %></dd>
+      <dt>Type</dt><dd><%= t.type %></dd>
+      <dt>Category</dt><dd><%= t.category || '—' %></dd>
+      <dt>Assigned to</dt><dd><%= t.assignee_name || 'Service desk queue' %></dd>
+      <dt>Created</dt><dd><%= h.fmtDate(t.created_at) %> via <%= t.source %></dd>
+      <% if (t.resolution_due && !t.resolved_at) { %><dt>Target resolution</dt><dd><%= h.fmtDate(t.resolution_due) %></dd><% } %>
+      <% if (t.resolved_at) { %><dt>Resolved</dt><dd><%= h.fmtDate(t.resolved_at) %></dd><% } %>
+    </dl>
+    <% if (!['Resolved','Closed'].includes(t.status)) { %>
+    <form method="post" action="/portal/tickets/<%= t.id %>/close" style="margin-top:16px"><button class="btn btn-sm btn-block" type="submit">✓ My issue is solved – close request</button></form>
+    <% } %>
+  </aside>
+</div>
+<%- include('../partials/foot', { area: 'portal' }) %>

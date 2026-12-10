@@ -1,0 +1,16 @@
+<button class="chat-launcher" id="chat-launcher" aria-label="Open virtual agent chat" title="Chat with the virtual agent">💬</button>
+<section class="chat-panel hidden" id="chat-panel" aria-label="Virtual agent" data-name="<%= user.name.split(' ')[0] %>" data-prefix="<%= config.ticketPrefix %>">
+  <div class="chat-head">
+    <span class="logo-mark" style="width:30px;height:30px;font-size:13px">AI</span>
+    <div class="title"><strong>Virtual Agent</strong><span><%= aiEnabled ? 'AI assistant · usually instant' : 'Self-service assistant' %></span></div>
+    <button type="button" id="chat-reset" title="Start a new conversation">New chat</button>
+    <button type="button" id="chat-close" aria-label="Close chat">✕</button>
+  </div>
+  <div class="chat-log" id="chat-log" aria-live="polite"></div>
+  <form class="chat-form" id="chat-form">
+    <textarea id="chat-input" rows="1" placeholder="Describe your issue…" aria-label="Message" maxlength="4000"></textarea>
+    <button class="btn btn-primary" type="submit">Send</button>
+  </form>
+  <div class="chat-foot"><%= aiEnabled ? 'AI-generated answers can be wrong. Ask for a human any time.' : 'Type “raise a ticket” to reach the service desk team.' %></div>
+</section>
+<script src="/static/js/chat.js"></script>

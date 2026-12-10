@@ -1,0 +1,90 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head">
+  <div><div class="muted small"><a href="/agent/tickets">Tickets</a> / <%= t.number %> · <span class="src"><%= t.source %></span></div>
+    <h1><%= t.subject %></h1>
+    <div><span class="badge st-<%= h.slug(t.status) %>"><%= t.status %></span> <span class="badge pr-<%= h.slug(t.priority) %> plain"><%= t.priority %></span>
+      <span class="small muted">Response SLA:</span> <span class="sla sla-<%= t.sla.response.state %>"><%= t.sla.response.label %></span>
+      <span class="small muted">· Resolution SLA:</span> <span class="sla sla-<%= t.sla.resolution.state %>"><%= t.sla.resolution.label %></span></div></div>
+  <div style="display:flex;gap:8px">
+    <% if (t.assignee_id !== user.id) { %><form method="post" action="/agent/tickets/<%= t.id %>/assign-me"><button class="btn" type="submit">Assign to me</button></form><% } %>
+    <% if (['Resolved','Closed'].includes(t.status)) { %><a class="btn" href="/agent/kb/new?from_ticket=<%= t.id %>">Create KB article</a><% } %>
+  </div>
+</div>
+<div class="ticket-layout">
+  <div>
+    <div class="thread">
+      <div class="msg">
+        <div class="msg-head"><span><span class="avatar"><%= t.requester_name[0] %></span><strong><%= t.requester_name %></strong> &lt;<%= t.requester_email %>&gt;</span><span class="muted"><%= h.fmtDate(t.created_at) %></span></div>
+        <div class="msg-body"><%- h.nl2br(t.description) %><div><% for (const a of ticketAttachments) { %><a class="attach" href="/attachments/<%= a.id %>">📎 <%= a.filename %></a><% } %></div></div>
+      </div>
+      <% comments.forEach((c, i) => { %>
+      <div class="msg <%= c.is_internal ? 'internal' : (c.author_role !== 'requester' ? 'staff' : '') %>" <%- i === comments.length - 1 ? 'id="latest"' : '' %>>
+        <div class="msg-head"><span><span class="avatar"><%= (c.author_name || '?')[0] %></span><strong><%= c.author_name %></strong><%= c.is_internal ? ' · Internal note' : '' %> <span class="src">· <%= c.source %></span></span><span class="muted"><%= h.fmtDate(c.created_at) %></span></div>
+        <div class="msg-body"><%- h.nl2br(c.body) %><div><% for (const a of c.attachments) { %><a class="attach" href="/attachments/<%= a.id %>">📎 <%= a.filename %></a><% } %></div></div>
+      </div>
+      <% }) %>
+    </div>
+
+    <form class="card composer" id="composer" method="post" action="/agent/tickets/<%= t.id %>/reply" enctype="multipart/form-data" style="margin-top:16px">
+      <div class="card-head" style="margin-bottom:8px">
+        <h2>Reply</h2>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="canned" class="btn-sm" style="width:auto" aria-label="Insert canned response"><option value="">Insert canned response…</option><% for (const c of canned) { %><option value="<%= c.body %>"><%= c.title %></option><% } %></select>
+          <% if (aiEnabled) { %><button class="btn btn-sm" type="button" id="ai-draft" data-url="/agent/tickets/<%= t.id %>/ai-draft">✨ Draft with AI</button><% } %>
+        </div>
+      </div>
+      <div id="ai-panel" class="ai-panel hidden"></div>
+      <textarea id="reply-body" name="body" placeholder="Write a public reply to <%= t.requester_name %>, or tick “Internal note”…"></textarea>
+      <div class="bar">
+        <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+          <label class="check"><input type="checkbox" name="internal" id="internal"> Internal note (not visible to requester)</label>
+          <input type="file" name="files" multiple>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select name="then_status" style="width:auto" aria-label="Then set status">
+            <option value="">Keep status</option>
+            <option value="In Progress">…and set In Progress</option>
+            <option value="Pending">…and set Pending (awaiting user)</option>
+            <option value="Resolved">…and set Resolved</option>
+          </select>
+          <button class="btn btn-primary" type="submit">Send</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <aside>
+    <form class="card" method="post" action="/agent/tickets/<%= t.id %>">
+      <h2>Properties</h2>
+      <div class="field"><label>Status</label><select name="status"><% for (const s of STATUSES) { %><option <%= t.status === s ? 'selected' : '' %>><%= s %></option><% } %></select></div>
+      <div class="field"><label>Priority</label><select name="priority"><% for (const s of PRIORITIES) { %><option <%= t.priority === s ? 'selected' : '' %>><%= s %></option><% } %></select></div>
+      <div class="field"><label>Type</label><select name="type"><% for (const s of TYPES) { %><option <%= t.type === s ? 'selected' : '' %>><%= s %></option><% } %></select></div>
+      <div class="field"><label>Category</label><select name="category_id"><option value="">—</option><% for (const c of categories) { %><option value="<%= c.id %>" <%= t.category_id === c.id ? 'selected' : '' %>><%= c.name %></option><% } %></select></div>
+      <div class="field"><label>Assignee</label><select name="assignee_id"><option value="">Unassigned</option><% for (const a of agents) { %><option value="<%= a.id %>" <%= t.assignee_id === a.id ? 'selected' : '' %>><%= a.name %></option><% } %></select></div>
+      <button class="btn btn-primary btn-block" type="submit">Update ticket</button>
+    </form>
+    <div class="card">
+      <h2>Requester</h2>
+      <p style="margin:0"><strong><%= t.requester_name %></strong></p>
+      <p class="small muted" style="margin:0"><%= t.requester_email %><br><%= t.requester_department || '' %></p>
+      <% if (requesterTickets.length) { %><h3 style="margin-top:12px">Other requests</h3>
+      <ul class="list-plain small"><% for (const r of requesterTickets) { %><li><a href="/agent/tickets/<%= r.id %>"><%= r.number %></a> <%= r.subject %> <span class="badge st-<%= h.slug(r.status) %>"><%= r.status %></span></li><% } %></ul><% } %>
+    </div>
+    <div class="card">
+      <h2>SLA</h2>
+      <dl class="props" style="margin:0">
+        <dt>First response due</dt><dd><%= h.fmtDate(t.response_due) %></dd>
+        <dt>First response</dt><dd><%= h.fmtDate(t.first_response_at) %></dd>
+        <dt>Resolution due</dt><dd><%= h.fmtDate(t.resolution_due) %></dd>
+        <dt>Resolved</dt><dd><%= h.fmtDate(t.resolved_at) %></dd>
+        <% if (t.satisfaction) { %><dt>Customer rating</dt><dd><%= '★'.repeat(t.satisfaction) %><%= '☆'.repeat(5 - t.satisfaction) %><% if (t.satisfaction_comment) { %><div class="small muted">“<%= t.satisfaction_comment %>”</div><% } %></dd><% } %>
+      </dl>
+    </div>
+    <% if (suggestions.length) { %><div class="card"><h2>Suggested articles</h2><ul class="list-plain small">
+      <% for (const s of suggestions) { %><li><a href="/portal/kb/<%= s.id %>" target="_blank"><%= s.title %></a>
+        <button type="button" class="btn btn-sm insert-link" style="margin-left:4px;padding:1px 6px" data-text="You may find this guide helpful: <%= config.baseUrl %>/portal/kb/<%= s.id %>">Insert link</button></li><% } %></ul></div><% } %>
+    <div class="card"><h2>Activity</h2><ul class="timeline">
+      <% for (const a of activity.slice(0, 25)) { %><li><strong><%= a.actor_name || 'System' %></strong> <%= a.action %><%= a.detail ? ': ' + a.detail : '' %><div class="muted"><%= h.fmtDate(a.created_at) %></div></li><% } %></ul></div>
+  </aside>
+</div>
+<%- include('../partials/foot', { area: 'agent', scripts: ['/static/js/agent.js'] }) %>

@@ -1,0 +1,38 @@
+<%- include('../partials/head', { area: 'portal' }) %>
+<section class="hero">
+  <h1>Hi <%= user.name.split(' ')[0] %>, how can we help?</h1>
+  <p>Search for answers, raise a request, or chat with our virtual agent (bottom right).</p>
+  <form class="search" action="/portal/kb" method="get">
+    <input type="search" name="q" placeholder="e.g. VPN not connecting, reset password, printer offline" aria-label="Search help articles">
+    <button class="btn btn-primary" type="submit">Search</button>
+  </form>
+</section>
+<div class="tiles">
+  <a class="tile" href="/portal/new?type=Incident"><div class="icon">🛠</div><strong>Report a problem</strong><span>Something is broken or not working as expected</span></a>
+  <a class="tile" href="/portal/new?type=Service%20Request"><div class="icon">📦</div><strong>Request something</strong><span>New equipment, software, access or accounts</span></a>
+  <a class="tile" href="/portal/tickets"><div class="icon">📋</div><strong>My requests</strong><span><%= counts.open || 0 %> open · <%= counts.resolved || 0 %> awaiting your confirmation</span></a>
+  <a class="tile" href="/portal/kb"><div class="icon">📖</div><strong>Knowledge base</strong><span>Step-by-step guides and FAQs</span></a>
+</div>
+<div class="cols">
+  <div class="card">
+    <div class="card-head"><h2>Recent requests</h2><a href="/portal/tickets?filter=all" class="small">View all</a></div>
+    <% if (!recent.length) { %><div class="empty">You have not raised any requests yet.</div><% } else { %>
+    <table class="table"><tbody>
+      <% for (const t of recent) { %>
+      <tr><td class="ticket-subject"><a href="/portal/tickets/<%= t.id %>"><%= t.subject %></a><div class="meta"><%= t.number %> · updated <%= h.timeAgo(t.updated_at) %></div></td>
+          <td class="right"><span class="badge st-<%= h.slug(t.status) %>"><%= t.status %></span></td></tr>
+      <% } %>
+    </tbody></table><% } %>
+  </div>
+  <div>
+    <div class="card">
+      <h2>Popular articles</h2>
+      <ul class="list-plain"><% for (const a of popular) { %><li><a href="/portal/kb/<%= a.id %>"><%= a.title %></a></li><% } %></ul>
+    </div>
+    <div class="card">
+      <h2>Browse by topic</h2>
+      <ul class="list-plain"><% for (const c of categories) { %><li><a href="/portal/kb?category=<%= c.id %>"><%= c.name %></a></li><% } %></ul>
+    </div>
+  </div>
+</div>
+<%- include('../partials/foot', { area: 'portal' }) %>

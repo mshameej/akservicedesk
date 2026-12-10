@@ -1,0 +1,39 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head">
+  <div><h1>Service desk report</h1><p class="muted"><%= config.companyName %> · <%= h.fmtDay(range.fromIso) %> – <%= h.fmtDay(range.toIso) %></p></div>
+  <div class="range-bar no-print">
+    <div class="segmented">
+      <% for (const d of [7, 30, 90, 365]) { %><a href="/agent/reports?days=<%= d %>" class="<%= days === String(d) ? 'active' : '' %>"><%= d === 365 ? '12 mo' : d + ' d' %></a><% } %>
+    </div>
+    <form method="get" action="/agent/reports" style="display:flex;gap:6px;align-items:center">
+      <input type="date" name="from" value="<%= range.from %>" aria-label="From"> – <input type="date" name="to" value="<%= range.to %>" aria-label="To">
+      <button class="btn btn-sm" type="submit">Apply</button>
+    </form>
+  </div>
+</div>
+<div class="no-print" style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
+  <a class="btn btn-sm" href="/agent/reports/tickets.csv?from=<%= range.from %>&to=<%= range.to %>">⬇ Tickets (CSV / Excel)</a>
+  <a class="btn btn-sm" href="/agent/reports/agents.csv?from=<%= range.from %>&to=<%= range.to %>">⬇ Agent performance (CSV)</a>
+  <button class="btn btn-sm" type="button" id="print-btn">🖨 Print / Save as PDF</button>
+</div>
+
+<div class="kpis" id="kpis" aria-live="polite"></div>
+
+<div class="charts" id="charts" data-src="/agent/reports/data?from=<%= range.from %>&to=<%= range.to %>" data-set="reports">
+  <div class="card wide"><p class="chart-title">Created vs resolved</p><p class="chart-sub">Tickets per day</p><div class="chart-box"><canvas id="c-trend" aria-label="Tickets created and resolved per day"></canvas></div></div>
+  <div class="card"><p class="chart-title">Tickets by category</p><p class="chart-sub">Created in period</p><div class="chart-box tall"><canvas id="c-category" aria-label="Tickets by category"></canvas></div></div>
+  <div class="card"><p class="chart-title">SLA compliance by priority</p><p class="chart-sub">% of resolved tickets meeting target</p><div class="chart-box tall"><canvas id="c-sla" aria-label="SLA compliance by priority"></canvas></div></div>
+  <div class="card"><p class="chart-title">Tickets by priority</p><p class="chart-sub">Created in period</p><div class="chart-box"><canvas id="c-priority" aria-label="Tickets by priority"></canvas></div></div>
+  <div class="card"><p class="chart-title">Tickets by channel</p><p class="chart-sub">Portal, email, chat, phone…</p><div class="chart-box"><canvas id="c-source" aria-label="Tickets by channel"></canvas></div></div>
+  <div class="card"><p class="chart-title">Open backlog by age</p><p class="chart-sub">Active tickets now</p><div class="chart-box"><canvas id="c-aging" aria-label="Backlog by age"></canvas></div></div>
+  <div class="card"><p class="chart-title">When tickets arrive</p><p class="chart-sub">Created by weekday and hour (UTC)</p><div id="heatmap"></div></div>
+  <div class="card wide">
+    <p class="chart-title">Agent performance</p><p class="chart-sub">Tickets assigned and resolved in period, with current open load</p>
+    <div class="table-wrap"><table class="table" id="agents-table"><thead><tr>
+      <th>Agent</th><th class="num">Assigned</th><th>Resolved</th><th class="num">Open now</th><th class="num">Avg first response</th><th class="num">Avg resolution</th><th class="num">Resolution SLA</th><th class="num">CSAT</th><th class="num">Replies</th>
+    </tr></thead><tbody></tbody></table></div>
+  </div>
+  <div class="card"><p class="chart-title">Top departments</p><p class="chart-sub">Tickets created</p><table class="table" id="dept-table"><tbody></tbody></table></div>
+  <div class="card"><p class="chart-title">Tickets by type</p><p class="chart-sub">Created in period</p><table class="table" id="type-table"><tbody></tbody></table></div>
+</div>
+<%- include('../partials/foot', { area: 'agent', scripts: ['/static/vendor/chart.js', '/static/js/charts.js'] }) %>

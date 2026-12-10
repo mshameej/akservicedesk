@@ -1,0 +1,29 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Email log</h1><p class="muted">Inbound messages converted to tickets, and outbound notifications.</p></div></div>
+<% if (result) { %><div class="alert alert-ok">Simulated email processed: <strong><%= result %></strong></div><% } %>
+<details class="card" <%= rows.length ? '' : 'open' %>><summary style="cursor:pointer;font-weight:600">✉ Simulate an inbound email</summary>
+  <p class="small muted" style="margin-top:10px">Runs the same pipeline as IMAP or the webhook. Put an existing reference such as <code><%= config.ticketPrefix %>-1001</code> in the subject to add a reply to that ticket.</p>
+  <form method="post" action="/admin/email/simulate">
+    <div class="grid-3">
+      <div class="field"><label>From email</label><input type="email" name="from" required value="new.user@example.com"></div>
+      <div class="field"><label>From name</label><input type="text" name="from_name" value="New User"></div>
+      <div class="field"><label>Subject</label><input type="text" name="subject" required value="Laptop will not connect to Wi-Fi"></div>
+    </div>
+    <div class="field"><label>Body</label><textarea name="text">Hi team,
+
+Since this morning my laptop cannot see the office Wi-Fi network. Other people around me are fine.
+
+Thanks</textarea></div>
+    <button class="btn btn-primary" type="submit">Process email</button>
+  </form>
+</details>
+<div class="card"><div class="table-wrap"><table class="table">
+  <thead><tr><th>When</th><th>Dir.</th><th>From</th><th>To</th><th>Subject</th><th>Ticket</th><th>Status</th></tr></thead>
+  <tbody><% for (const e of rows) { %><tr>
+    <td class="small nowrap"><%= h.fmtDate(e.created_at) %></td><td><%= e.direction === 'in' ? '⬇ In' : '⬆ Out' %></td>
+    <td class="small"><%= e.from_addr %></td><td class="small"><%= e.to_addr %></td><td><%= e.subject %></td>
+    <td><% if (e.tid) { %><a href="/agent/tickets/<%= e.tid %>"><%= config.ticketPrefix %>-<%= e.tid + 1000 %></a><% } %></td>
+    <td><span class="badge <%= e.status === 'failed' ? 'pr-critical' : e.status === 'ignored' ? 'st-closed' : 'st-resolved' %>"><%= e.status %></span><% if (e.error) { %><div class="small muted"><%= e.error %></div><% } %></td>
+  </tr><% } %></tbody></table></div>
+  <% if (!rows.length) { %><div class="empty">No email activity yet.</div><% } %></div>
+<%- include('../partials/foot', { area: 'agent' }) %>

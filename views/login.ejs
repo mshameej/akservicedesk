@@ -1,0 +1,18 @@
+<%- include('partials/head') %>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="logo"><span class="logo-mark">SD</span><div><%= config.deskName %><div class="small muted" style="font-weight:400"><%= config.companyName %></div></div></div>
+    <h1>Sign in</h1>
+    <p class="muted">Get help, track your requests and browse self-help articles.</p>
+    <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+    <form method="post" action="/login">
+      <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
+      <div class="field"><label for="email">Work email</label><input id="email" type="email" name="email" value="<%= email %>" required autofocus autocomplete="username"></div>
+      <div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required autocomplete="current-password"></div>
+      <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+    </form>
+    <% if (config.allowSelfRegistration) { %><p class="small muted" style="margin-top:16px">New here? <a href="/register">Create an account</a></p><% } %>
+    <p class="small muted">You can also email the service desk; you'll get a reference number by return.</p>
+  </div>
+</div>
+<%- include('partials/foot') %>

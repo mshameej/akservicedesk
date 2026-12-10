@@ -1,0 +1,154 @@
+import { one, all, now } from './db.js';
+
+// Normalise a date range: from/to are YYYY-MM-DD (inclusive). Defaults: last 30 days.
+export function parseRange(q = {}) {
+  const today = new Date();
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(q.to || '') ? q.to : today.toISOString().slice(0, 10);
+  const days = Number(q.days) || 30;
+  const fromDefault = new Date(new Date(`${to}T00:00:00Z`).getTime() - (days - 1) * 864e5).toISOString().slice(0, 10);
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(q.from || '') ? q.from : fromDefault;
+  return { from, to, fromIso: `${from}T00:00:00.000Z`, toIso: `${to}T23:59:59.999Z` };
+}
+
+const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
+const round1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
+
+export function kpis({ fromIso, toIso }) {
+  const created = one('SELECT COUNT(*) n FROM tickets WHERE created_at BETWEEN ? AND ?', fromIso, toIso).n;
+  const resolved = one('SELECT COUNT(*) n FROM tickets WHERE resolved_at BETWEEN ? AND ?', fromIso, toIso).n;
+  const openNow = one("SELECT COUNT(*) n FROM tickets WHERE status IN ('New','Open','In Progress','Pending')").n;
+  const unassigned = one("SELECT COUNT(*) n FROM tickets WHERE assignee_id IS NULL AND status IN ('New','Open','In Progress','Pending')").n;
+  const t = now();
+  const overdueNow = one(`SELECT COUNT(*) n FROM tickets WHERE status IN ('New','Open','In Progress') AND
+     ((first_response_at IS NULL AND response_due < ?) OR (resolved_at IS NULL AND resolution_due < ?))`, t, t).n;
+  const resp = one(`SELECT AVG((julianday(first_response_at) - julianday(created_at)) * 1440) avg_mins,
+       SUM(first_response_at <= response_due) met, COUNT(*) n
+     FROM tickets WHERE first_response_at IS NOT NULL AND created_at BETWEEN ? AND ?`, fromIso, toIso);
+  const resl = one(`SELECT AVG((julianday(resolved_at) - julianday(created_at)) * 24) avg_hours,
+       SUM(resolved_at <= resolution_due) met, COUNT(*) n
+     FROM tickets WHERE resolved_at BETWEEN ? AND ?`, fromIso, toIso);
+  const csat = one(`SELECT AVG(satisfaction) avg, COUNT(satisfaction) n, SUM(satisfaction >= 4) happy
+     FROM tickets WHERE satisfaction IS NOT NULL AND resolved_at BETWEEN ? AND ?`, fromIso, toIso);
+  // First-contact resolution: resolved with at most one public staff reply.
+  const fcr = one(`SELECT COUNT(*) n FROM tickets t WHERE t.resolved_at BETWEEN ? AND ? AND
+     (SELECT COUNT(*) FROM comments c JOIN users u ON u.id = c.author_id
+      WHERE c.ticket_id = t.id AND c.is_internal = 0 AND u.role != 'requester') <= 1`, fromIso, toIso).n;
+  return {
+    created, resolved, openNow, unassigned, overdueNow,
+    avgFirstResponseMins: resp.avg_mins == null ? null : Math.round(resp.avg_mins),
+    responseSla: pct(resp.met, resp.n),
+    avgResolutionHours: round1(resl.avg_hours),
+    resolutionSla: pct(resl.met, resl.n),
+    csatAvg: round1(csat.avg), csatResponses: csat.n, csatPct: pct(csat.happy, csat.n),
+    fcrPct: pct(fcr, resolved),
+  };
+}
+
+export function trend({ from, to, fromIso, toIso }) {
+  const created = Object.fromEntries(all(`SELECT substr(created_at,1,10) d, COUNT(*) n FROM tickets
+     WHERE created_at BETWEEN ? AND ? GROUP BY d`, fromIso, toIso).map((r) => [r.d, r.n]));
+  const resolved = Object.fromEntries(all(`SELECT substr(resolved_at,1,10) d, COUNT(*) n FROM tickets
+     WHERE resolved_at BETWEEN ? AND ? GROUP BY d`, fromIso, toIso).map((r) => [r.d, r.n]));
+  const labels = [];
+  for (let d = new Date(`${from}T00:00:00Z`); d <= new Date(`${to}T00:00:00Z`); d = new Date(d.getTime() + 864e5)) {
+    labels.push(d.toISOString().slice(0, 10));
+  }
+  return { labels, created: labels.map((l) => created[l] || 0), resolved: labels.map((l) => resolved[l] || 0) };
+}
+
+const groupCount = (expr, join, { fromIso, toIso }) => all(`SELECT ${expr} label, COUNT(*) n FROM tickets t ${join}
+   WHERE t.created_at BETWEEN ? AND ? GROUP BY label ORDER BY n DESC`, fromIso, toIso);
+
+export function breakdowns(range) {
+  const order = (rows, keys) => keys.map((k) => ({ label: k, n: rows.find((r) => r.label === k)?.n || 0 }));
+  return {
+    byCategory: groupCount("COALESCE(c.name,'Uncategorised')", 'LEFT JOIN categories c ON c.id = t.category_id', range),
+    byPriority: order(groupCount('t.priority', '', range), ['Critical', 'High', 'Medium', 'Low']),
+    bySource: groupCount('t.source', '', range),
+    byType: groupCount('t.type', '', range),
+    backlogByStatus: order(all(`SELECT status label, COUNT(*) n FROM tickets
+       WHERE status IN ('New','Open','In Progress','Pending') GROUP BY status`), ['New', 'Open', 'In Progress', 'Pending']),
+    byDepartment: groupCount("COALESCE(NULLIF(r.department,''),'Unknown')", 'JOIN users r ON r.id = t.requester_id', range).slice(0, 10),
+  };
+}
+
+export function backlogAging() {
+  const rows = all(`SELECT (julianday('now') - julianday(created_at)) age FROM tickets
+     WHERE status IN ('New','Open','In Progress','Pending')`);
+  const buckets = [['< 1 day', 1], ['1–3 days', 3], ['3–7 days', 7], ['1–2 weeks', 14], ['> 2 weeks', Infinity]];
+  const counts = buckets.map(() => 0);
+  for (const r of rows) counts[buckets.findIndex(([, max]) => r.age < max)]++;
+  return buckets.map(([label], i) => ({ label, n: counts[i] }));
+}
+
+export function agentPerformance({ fromIso, toIso }) {
+  return all(`SELECT u.id, u.name,
+      (SELECT COUNT(*) FROM tickets t WHERE t.assignee_id = u.id AND t.created_at BETWEEN ?1 AND ?2) assigned,
+      (SELECT COUNT(*) FROM tickets t WHERE t.assignee_id = u.id AND t.resolved_at BETWEEN ?1 AND ?2) resolved,
+      (SELECT COUNT(*) FROM tickets t WHERE t.assignee_id = u.id AND t.status IN ('New','Open','In Progress','Pending')) open_now,
+      (SELECT AVG((julianday(t.first_response_at) - julianday(t.created_at)) * 1440) FROM tickets t
+         WHERE t.assignee_id = u.id AND t.first_response_at IS NOT NULL AND t.created_at BETWEEN ?1 AND ?2) avg_resp_mins,
+      (SELECT AVG((julianday(t.resolved_at) - julianday(t.created_at)) * 24) FROM tickets t
+         WHERE t.assignee_id = u.id AND t.resolved_at BETWEEN ?1 AND ?2) avg_res_hours,
+      (SELECT 100.0 * SUM(t.resolved_at <= t.resolution_due) / COUNT(*) FROM tickets t
+         WHERE t.assignee_id = u.id AND t.resolved_at BETWEEN ?1 AND ?2) sla_pct,
+      (SELECT AVG(t.satisfaction) FROM tickets t WHERE t.assignee_id = u.id AND t.satisfaction IS NOT NULL
+         AND t.resolved_at BETWEEN ?1 AND ?2) csat,
+      (SELECT COUNT(*) FROM comments c WHERE c.author_id = u.id AND c.created_at BETWEEN ?1 AND ?2) replies
+    FROM users u WHERE u.role IN ('agent','admin') AND u.active = 1 ORDER BY resolved DESC, u.name`, fromIso, toIso)
+    .filter((r) => r.assigned || r.open_now || r.replies)
+    .map((r) => ({
+      ...r, avg_resp_mins: r.avg_resp_mins == null ? null : Math.round(r.avg_resp_mins),
+      avg_res_hours: round1(r.avg_res_hours), sla_pct: round1(r.sla_pct), csat: round1(r.csat),
+    }));
+}
+
+export function slaByPriority({ fromIso, toIso }) {
+  return ['Critical', 'High', 'Medium', 'Low'].map((p) => {
+    const r = one(`SELECT COUNT(*) n, SUM(resolved_at <= resolution_due) met,
+        SUM(first_response_at IS NOT NULL AND first_response_at <= response_due) resp_met,
+        SUM(first_response_at IS NOT NULL) resp_n
+      FROM tickets WHERE priority = ? AND resolved_at BETWEEN ? AND ?`, p, fromIso, toIso);
+    return { priority: p, resolved: r.n, resolutionPct: pct(r.met, r.n), responsePct: pct(r.resp_met, r.resp_n) };
+  });
+}
+
+// Created tickets by weekday (rows) × hour of day (cols), UTC.
+export function heatmap({ fromIso, toIso }) {
+  const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
+  for (const r of all(`SELECT CAST(strftime('%w', created_at) AS INT) dow, CAST(strftime('%H', created_at) AS INT) h, COUNT(*) n
+      FROM tickets WHERE created_at BETWEEN ? AND ? GROUP BY dow, h`, fromIso, toIso)) {
+    grid[(r.dow + 6) % 7][r.h] = r.n; // Monday first
+  }
+  return grid;
+}
+
+export function fullReport(q) {
+  const range = parseRange(q);
+  return {
+    range: { from: range.from, to: range.to },
+    kpis: kpis(range), trend: trend(range), ...breakdowns(range),
+    aging: backlogAging(), agents: agentPerformance(range), slaByPriority: slaByPriority(range), heatmap: heatmap(range),
+  };
+}
+
+export function ticketsCsv({ fromIso, toIso }) {
+  const rows = all(`SELECT t.id, t.subject, t.status, t.priority, t.type, c.name category, t.source,
+      r.name requester, r.email requester_email, r.department, a.name assignee,
+      t.created_at, t.first_response_at, t.resolved_at, t.closed_at, t.response_due, t.resolution_due, t.satisfaction
+    FROM tickets t LEFT JOIN categories c ON c.id = t.category_id JOIN users r ON r.id = t.requester_id
+    LEFT JOIN users a ON a.id = t.assignee_id WHERE t.created_at BETWEEN ? AND ? ORDER BY t.id`, fromIso, toIso);
+  return rows;
+}
+
+export function toCsv(rows) {
+  if (!rows.length) return '';
+  const cols = Object.keys(rows[0]);
+  const cell = (v) => {
+    if (v == null) return '';
+    let s = String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // guard against CSV formula injection in Excel
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\n');
+}

@@ -1,0 +1,28 @@
+{
+  "name": "servicedesk",
+  "version": "1.0.0",
+  "description": "Service desk: portal + email ticketing, SLA, reports, AI chatbot",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --watch --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/server.js",
+    "seed:demo": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/seed-demo.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0",
+    "chart.js": "^4.6.3",
+    "ejs": "^7.0.2",
+    "express": "^5.3.0",
+    "imapflow": "^2.12.2",
+    "mailparser": "^3.15.4",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.6"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  }
+}

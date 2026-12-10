@@ -1,0 +1,15 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><div class="muted small"><a href="/agent/kb">Knowledge base</a></div><h1><%= a.id ? 'Edit article' : 'New article' %></h1></div></div>
+<form class="card" method="post" action="/agent/kb<%= a.id ? '/' + a.id : '' %>" style="max-width:900px">
+  <div class="field"><label for="title">Title</label><input id="title" type="text" name="title" value="<%= a.title %>" required></div>
+  <div class="grid-2">
+    <div class="field"><label>Category</label><select name="category_id"><option value="">—</option><% for (const c of categories) { %><option value="<%= c.id %>" <%= a.category_id === c.id ? 'selected' : '' %>><%= c.name %></option><% } %></select></div>
+    <div class="field"><label for="tags">Tags</label><input id="tags" type="text" name="tags" value="<%= a.tags || '' %>" placeholder="comma, separated, keywords"><div class="hint">Synonyms users might search for.</div></div>
+  </div>
+  <div class="field"><label for="body">Content (Markdown)</label><textarea id="body" name="body" rows="18" style="font-family:ui-monospace,Consolas,monospace;font-size:13px"><%= a.body %></textarea>
+    <div class="hint">Supports ## headings, **bold**, `code`, - bullet and 1. numbered lists, and [links](https://…).</div></div>
+  <label class="check"><input type="checkbox" name="published" <%= a.published ? 'checked' : '' %>> Published (visible to users and the virtual agent)</label>
+  <div style="margin-top:14px;display:flex;gap:8px"><button class="btn btn-primary" type="submit">Save article</button><a class="btn" href="/agent/kb">Cancel</a></div>
+</form>
+<% if (a.id) { %><form method="post" action="/agent/kb/<%= a.id %>/delete" class="confirm" data-confirm="Delete this article permanently?"><button class="btn btn-danger btn-sm" type="submit">Delete article</button></form><% } %>
+<%- include('../partials/foot', { area: 'agent', scripts: ['/static/js/agent.js'] }) %>

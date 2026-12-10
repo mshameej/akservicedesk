@@ -1,0 +1,37 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Users</h1><p class="muted">Requesters, agents and administrators.</p></div></div>
+<% if (flash) { %><div class="alert alert-info"><%= flash %></div><% } %>
+<details class="card"><summary style="cursor:pointer;font-weight:600">＋ Add user</summary>
+  <form method="post" action="/admin/users" style="margin-top:14px">
+    <div class="grid-3">
+      <div class="field"><label>Name</label><input type="text" name="name" required></div>
+      <div class="field"><label>Email</label><input type="email" name="email" required></div>
+      <div class="field"><label>Role</label><select name="role"><option value="requester">Requester</option><option value="agent">Agent</option><option value="admin">Admin</option></select></div>
+      <div class="field"><label>Department</label><input type="text" name="department"></div>
+      <div class="field"><label>Password</label><input type="text" name="password" placeholder="Leave blank to generate"></div>
+    </div>
+    <button class="btn btn-primary" type="submit">Create user</button>
+  </form>
+</details>
+<div class="card">
+  <form class="filters" method="get" action="/admin/users">
+    <input type="search" name="q" value="<%= q %>" placeholder="Search name or email" aria-label="Search users">
+    <select name="role" aria-label="Role"><option value="">All roles</option><% for (const r of ['requester','agent','admin']) { %><option value="<%= r %>" <%= role === r ? 'selected' : '' %>><%= r %></option><% } %></select>
+    <button class="btn btn-sm" type="submit">Filter</button>
+  </form>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th class="num">Tickets</th><th>Active</th><th>Reset password</th><th></th></tr></thead>
+    <tbody><% for (const u of rows) { %>
+      <tr>
+        <td><input form="uf<%= u.id %>" type="text" name="name" value="<%= u.name %>" style="min-width:150px"></td>
+        <td class="small"><%= u.email %><% if (!u.password_hash) { %><div class="muted">no password (email-only)</div><% } %></td>
+        <td><select form="uf<%= u.id %>" name="role"><% for (const r of ['requester','agent','admin']) { %><option value="<%= r %>" <%= u.role === r ? 'selected' : '' %>><%= r %></option><% } %></select></td>
+        <td><input form="uf<%= u.id %>" type="text" name="department" value="<%= u.department || '' %>"></td>
+        <td class="num"><%= u.tickets %></td>
+        <td><input form="uf<%= u.id %>" type="checkbox" name="active" <%= u.active ? 'checked' : '' %> aria-label="Active"></td>
+        <td><input form="uf<%= u.id %>" type="checkbox" name="reset_password" aria-label="Reset password"></td>
+        <td><form id="uf<%= u.id %>" method="post" action="/admin/users/<%= u.id %>"><button class="btn btn-sm" type="submit">Save</button></form></td>
+      </tr><% } %>
+    </tbody></table></div>
+</div>
+<%- include('../partials/foot', { area: 'agent' }) %>

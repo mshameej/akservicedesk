@@ -1,0 +1,20 @@
+<%- include('../partials/head', { area: 'portal' }) %>
+<div class="muted small" style="margin-bottom:8px"><a href="/portal/kb">Knowledge base</a> / <%= a.category || 'General' %></div>
+<div class="cols">
+  <article class="card article">
+    <h1><%= a.title %></h1>
+    <p class="small muted">Updated <%= h.fmtDate(a.updated_at) %> · <%= a.views %> views</p>
+    <%- h.markdown(a.body) %>
+    <hr style="border:0;border-top:1px solid var(--border);margin:20px 0">
+    <% if (voted) { %><p class="muted">Thanks for your feedback!</p><% } else { %>
+    <form method="post" action="/portal/kb/<%= a.id %>/helpful" style="display:flex;gap:8px;align-items:center">
+      <span class="muted">Was this article helpful?</span><button class="btn btn-sm" type="submit">👍 Yes</button>
+      <a class="btn btn-sm" href="/portal/new?category=<%= a.category_id || '' %>">No – contact support</a>
+    </form><% } %>
+  </article>
+  <div class="card"><h2>Related articles</h2>
+    <% if (!related.length) { %><p class="muted small">None yet.</p><% } %>
+    <ul class="list-plain"><% for (const r of related) { %><li><a href="/portal/kb/<%= r.id %>"><%= r.title %></a></li><% } %></ul>
+  </div>
+</div>
+<%- include('../partials/foot', { area: 'portal' }) %>

@@ -1,0 +1,5 @@
+<td class="ticket-subject"><a href="/agent/tickets/<%= t.id %>"><%= t.subject %></a>
+  <div class="meta"><%= t.number %> · <%= t.requester_name %> · <span class="src"><%= t.source %></span></div></td>
+<td><span class="badge pr-<%= h.slug(t.priority) %> plain"><%= t.priority %></span></td>
+<td><span class="badge st-<%= h.slug(t.status) %>"><%= t.status %></span></td>
+<td><span class="sla sla-<%= t.sla.resolution.state %>"><%= t.sla.resolution.label %></span></td>

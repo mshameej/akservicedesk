@@ -1,0 +1,30 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Good <%= new Date().getUTCHours() < 12 ? 'morning' : new Date().getUTCHours() < 18 ? 'afternoon' : 'evening' %>, <%= user.name.split(' ')[0] %></h1>
+  <p class="muted">You have <strong><%= myCounts.open || 0 %></strong> open tickets, <strong><%= myCounts.urgent || 0 %></strong> of them high priority or above.</p></div>
+  <a class="btn" href="/agent/reports">Full reports →</a></div>
+<div class="kpis">
+  <a class="kpi" href="/agent/tickets?view=open"><div class="label">Open backlog</div><div class="value"><%= k.openNow %></div><div class="sub">all active tickets</div></a>
+  <a class="kpi <%= k.unassigned ? 'alert-kpi' : '' %>" href="/agent/tickets?view=unassigned"><div class="label">Unassigned</div><div class="value"><%= k.unassigned %></div><div class="sub">need an owner</div></a>
+  <a class="kpi <%= k.overdueNow ? 'alert-kpi' : '' %>" href="/agent/tickets?view=overdue"><div class="label">SLA overdue</div><div class="value"><%= k.overdueNow %></div><div class="sub">response or resolution</div></a>
+  <div class="kpi"><div class="label">Created · 30 days</div><div class="value"><%= k.created %></div><div class="sub"><%= k.resolved %> resolved</div></div>
+  <div class="kpi"><div class="label">First response</div><div class="value"><%= h.fmtMins(k.avgFirstResponseMins) %></div><div class="sub"><%= k.responseSla ?? '—' %>% within SLA</div></div>
+  <div class="kpi"><div class="label">Resolution time</div><div class="value"><%= k.avgResolutionHours ?? '—' %>h</div><div class="sub"><%= k.resolutionSla ?? '—' %>% within SLA</div></div>
+  <div class="kpi"><div class="label">Customer satisfaction</div><div class="value"><%= k.csatAvg ?? '—' %><span class="small muted">/5</span></div><div class="sub"><%= k.csatResponses %> ratings · <%= k.csatPct ?? '—' %>% happy</div></div>
+</div>
+<div class="charts" id="charts" data-src="/agent/reports/data?days=14" data-set="dashboard">
+  <div class="card"><p class="chart-title">Created vs resolved, last 14 days</p><p class="chart-sub">Tickets per day</p><div class="chart-box"><canvas id="c-trend" aria-label="Created vs resolved per day"></canvas></div></div>
+  <div class="card"><p class="chart-title">Open backlog by status</p><p class="chart-sub">Tickets now</p><div class="chart-box"><canvas id="c-backlog" aria-label="Backlog by status"></canvas></div></div>
+</div>
+<div class="charts">
+  <div class="card">
+    <div class="card-head"><h2>My open tickets</h2><a class="small" href="/agent/tickets?view=mine">View all</a></div>
+    <% if (!mine.length) { %><div class="empty">Nothing assigned to you. 🎉</div><% } else { %>
+    <table class="table"><tbody><% for (const t of mine) { %><tr><%- include('_row', { t }) %></tr><% } %></tbody></table><% } %>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>Overdue across the desk</h2><a class="small" href="/agent/tickets?view=overdue">View all</a></div>
+    <% if (!overdue.length) { %><div class="empty">No SLA breaches right now.</div><% } else { %>
+    <table class="table"><tbody><% for (const t of overdue) { %><tr><%- include('_row', { t }) %></tr><% } %></tbody></table><% } %>
+  </div>
+</div>
+<%- include('../partials/foot', { area: 'agent', scripts: ['/static/vendor/chart.js', '/static/js/charts.js'] }) %>

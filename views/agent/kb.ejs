@@ -1,0 +1,11 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<div class="page-head"><div><h1>Knowledge base</h1><p class="muted">Articles power the portal search, request-form suggestions and the virtual agent.</p></div><a class="btn btn-primary" href="/agent/kb/new">＋ New article</a></div>
+<div class="card"><div class="table-wrap"><table class="table">
+  <thead><tr><th>Title</th><th>Category</th><th>Status</th><th class="num">Views</th><th class="num">Helpful</th><th>Updated</th><th></th></tr></thead>
+  <tbody><% for (const a of rows) { %><tr>
+    <td><a href="/portal/kb/<%= a.id %>"><strong><%= a.title %></strong></a></td><td><%= a.category || '—' %></td>
+    <td><span class="badge <%= a.published ? 'st-resolved' : 'st-closed' %>"><%= a.published ? 'Published' : 'Draft' %></span></td>
+    <td class="num"><%= a.views %></td><td class="num"><%= a.helpful %></td><td class="small"><%= h.timeAgo(a.updated_at) %></td>
+    <td class="right"><a class="btn btn-sm" href="/agent/kb/<%= a.id %>/edit">Edit</a></td></tr><% } %></tbody>
+</table></div></div>
+<%- include('../partials/foot', { area: 'agent' }) %>

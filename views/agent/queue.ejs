@@ -1,0 +1,44 @@
+<%- include('../partials/head', { area: 'agent' }) %>
+<% const qs = (o) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries({ ...query, ...o })) if (v) p.set(k, v); return '/agent/tickets?' + p.toString(); }; %>
+<div class="page-head"><div><h1>Tickets</h1><p class="muted"><%= total %> matching</p></div></div>
+<div class="card">
+  <div class="tabs">
+    <% for (const [k, label] of [['mine','My open'],['unassigned','Unassigned'],['open','All open'],['overdue','Overdue'],['resolved','Resolved'],['all','All']]) { %>
+    <a href="/agent/tickets?view=<%= k %>" class="<%= view === k ? 'active' : '' %>"><%= label %><span class="count"><%= counts[k] %></span></a><% } %>
+  </div>
+  <form class="filters" method="get" action="/agent/tickets">
+    <input type="hidden" name="view" value="<%= view %>">
+    <input type="search" name="q" value="<%= query.q || '' %>" placeholder="Search…" aria-label="Search">
+    <select name="status" aria-label="Status"><option value="">Any status</option><% for (const s of STATUSES) { %><option <%= query.status === s ? 'selected' : '' %>><%= s %></option><% } %></select>
+    <select name="priority" aria-label="Priority"><option value="">Any priority</option><% for (const s of PRIORITIES) { %><option <%= query.priority === s ? 'selected' : '' %>><%= s %></option><% } %></select>
+    <select name="category" aria-label="Category"><option value="">Any category</option><% for (const c of categories) { %><option value="<%= c.id %>" <%= query.category == c.id ? 'selected' : '' %>><%= c.name %></option><% } %></select>
+    <select name="assignee" aria-label="Assignee"><option value="">Any assignee</option><option value="none" <%= query.assignee === 'none' ? 'selected' : '' %>>Unassigned</option><% for (const a of agents) { %><option value="<%= a.id %>" <%= query.assignee == a.id ? 'selected' : '' %>><%= a.name %></option><% } %></select>
+    <select name="source" aria-label="Channel"><option value="">Any channel</option><% for (const s of SOURCES) { %><option <%= query.source === s ? 'selected' : '' %>><%= s %></option><% } %></select>
+    <select name="sort" aria-label="Sort"><% for (const [k, l] of [['updated','Recently updated'],['priority','Priority'],['due','SLA due'],['created','Newest'],['oldest','Oldest']]) { %><option value="<%= k %>" <%= query.sort === k ? 'selected' : '' %>><%= l %></option><% } %></select>
+    <button class="btn btn-sm" type="submit">Apply</button>
+    <a class="small" href="/agent/tickets?view=<%= view %>">Reset</a>
+  </form>
+  <form method="post" action="/agent/tickets/bulk" id="bulk-form">
+    <div class="bulkbar hidden" id="bulkbar">
+      <strong><span id="bulk-count">0</span> selected</strong>
+      <select name="bulk_status" aria-label="Set status"><option value="">Set status…</option><% for (const s of STATUSES) { %><option><%= s %></option><% } %></select>
+      <select name="bulk_priority" aria-label="Set priority"><option value="">Set priority…</option><% for (const s of PRIORITIES) { %><option><%= s %></option><% } %></select>
+      <select name="bulk_assignee" aria-label="Assign"><option value="">Assign to…</option><option value="none">Unassigned</option><% for (const a of agents) { %><option value="<%= a.id %>"><%= a.name %></option><% } %></select>
+      <button class="btn btn-sm btn-primary" type="submit">Apply to selected</button>
+    </div>
+    <% if (!rows.length) { %><div class="empty">No tickets match these filters.</div><% } else { %>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th><input type="checkbox" id="check-all" aria-label="Select all"></th><th>Ticket</th><th>Priority</th><th>Status</th><th>Resolution SLA</th><th>Assignee</th><th>Category</th><th>Updated</th></tr></thead>
+      <tbody><% for (const t of rows) { %>
+        <tr><td><input type="checkbox" name="ids" value="<%= t.id %>" class="row-check" aria-label="Select <%= t.number %>"></td>
+          <%- include('_row', { t }) %>
+          <td><%= t.assignee_name || '—' %></td><td class="small"><%= t.category || '—' %></td><td class="small nowrap"><%= h.timeAgo(t.updated_at) %></td></tr>
+      <% } %></tbody></table></div><% } %>
+  </form>
+  <div class="pager">
+    <span class="small muted">Page <%= page %> of <%= pages %></span>
+    <% if (page > 1) { %><a class="btn btn-sm" href="<%= qs({ page: page - 1 }) %>">← Prev</a><% } %>
+    <% if (page < pages) { %><a class="btn btn-sm" href="<%= qs({ page: page + 1 }) %>">Next →</a><% } %>
+  </div>
+</div>
+<%- include('../partials/foot', { area: 'agent', scripts: ['/static/js/agent.js'] }) %>

@@ -1,0 +1,23 @@
+<%- include('../partials/head', { area: 'portal' }) %>
+<div class="page-head"><div><h1>My requests</h1></div><a class="btn btn-primary" href="/portal/new">＋ New request</a></div>
+<div class="card">
+  <div class="tabs">
+    <a href="/portal/tickets?filter=open" class="<%= filter === 'open' ? 'active' : '' %>">Open</a>
+    <a href="/portal/tickets?filter=closed" class="<%= filter === 'closed' ? 'active' : '' %>">Resolved &amp; closed</a>
+    <a href="/portal/tickets?filter=all" class="<%= filter === 'all' ? 'active' : '' %>">All</a>
+  </div>
+  <% if (!rows.length) { %><div class="empty">No requests here.</div><% } else { %>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Request</th><th>Status</th><th>Priority</th><th>Assigned to</th><th>Created</th><th>Updated</th></tr></thead>
+    <tbody><% for (const t of rows) { %>
+      <tr>
+        <td class="ticket-subject"><a href="/portal/tickets/<%= t.id %>"><%= t.subject %></a><div class="meta"><%= t.number %> · <%= t.category || 'General' %></div></td>
+        <td><span class="badge st-<%= h.slug(t.status) %>"><%= t.status %></span></td>
+        <td><span class="badge pr-<%= h.slug(t.priority) %> plain"><%= t.priority %></span></td>
+        <td><%= t.assignee_name || 'Service desk' %></td>
+        <td class="nowrap small"><%= h.fmtDate(t.created_at) %></td>
+        <td class="nowrap small"><%= h.timeAgo(t.updated_at) %></td>
+      </tr><% } %>
+    </tbody></table></div><% } %>
+</div>
+<%- include('../partials/foot', { area: 'portal' }) %>

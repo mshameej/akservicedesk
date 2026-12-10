@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><%= title ? title + ' · ' : '' %><%= config.deskName %></title>
+<link rel="stylesheet" href="/static/css/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23257de0'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'>SD</text></svg>">
+</head>
+<body>
+<% if (typeof area !== 'undefined' && area === 'agent') { %>
+<div class="app">
+  <aside class="sidebar">
+    <a class="brand" href="/agent"><span class="logo-mark">SD</span><span><%= config.deskName %><small><%= config.companyName %></small></span></a>
+    <nav>
+      <a href="/agent" class="<%= path === '/agent' ? 'active' : '' %>">▦ Dashboard</a>
+      <a href="/agent/tickets?view=mine" class="<%= path.startsWith('/agent/tickets') && !path.endsWith('/new') ? 'active' : '' %>">☰ Tickets</a>
+      <a href="/agent/tickets/new" class="<%= path === '/agent/tickets/new' ? 'active' : '' %>">＋ New ticket</a>
+      <a href="/agent/kb" class="<%= path.startsWith('/agent/kb') ? 'active' : '' %>">📖 Knowledge base</a>
+      <a href="/agent/reports" class="<%= path.startsWith('/agent/reports') ? 'active' : '' %>">📊 Reports</a>
+      <% if (user.role === 'admin') { %>
+      <div class="section">Administration</div>
+      <a href="/admin/users" class="<%= path.startsWith('/admin/users') ? 'active' : '' %>">👥 Users</a>
+      <a href="/admin/settings" class="<%= path.startsWith('/admin/settings') ? 'active' : '' %>">⚙ Settings &amp; SLA</a>
+      <a href="/admin/email" class="<%= path.startsWith('/admin/email') ? 'active' : '' %>">✉ Email log</a>
+      <% } %>
+      <div class="section">Self-service</div>
+      <a href="/portal">↗ Customer portal</a>
+    </nav>
+    <div class="foot">
+      <div style="color:#fff;font-weight:500"><%= user.name %></div>
+      <div class="small" style="text-transform:capitalize;margin-bottom:8px"><%= user.role %></div>
+      <a href="/profile">Profile</a> ·
+      <form method="post" action="/logout" class="inline-form"><button type="submit">Sign out</button></form>
+    </div>
+  </aside>
+  <div class="main">
+    <div class="main-top">
+      <form action="/agent/tickets" method="get" role="search">
+        <input type="hidden" name="view" value="all">
+        <input type="search" name="q" placeholder="Search tickets, people or <%= config.ticketPrefix %>-number…" aria-label="Search tickets">
+      </form>
+      <span style="flex:1"></span>
+      <a class="btn btn-primary btn-sm" href="/agent/tickets/new">＋ New ticket</a>
+    </div>
+    <div class="main-body">
+<% } else if (typeof area !== 'undefined' && area === 'portal') { %>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/portal"><span class="logo-mark">SD</span><%= config.companyName %> Help Centre</a>
+    <nav class="topnav">
+      <a href="/portal" class="<%= path === '/portal' ? 'active' : '' %>">Home</a>
+      <a href="/portal/new" class="<%= path === '/portal/new' ? 'active' : '' %>">Submit a request</a>
+      <a href="/portal/tickets" class="<%= path.startsWith('/portal/tickets') ? 'active' : '' %>">My requests</a>
+      <a href="/portal/kb" class="<%= path.startsWith('/portal/kb') ? 'active' : '' %>">Knowledge base</a>
+    </nav>
+    <div class="usermenu">
+      <% if (h.isStaff(user)) { %><a href="/agent">Agent console</a> ·<% } %>
+      <a href="/profile"><%= user.name %></a> ·
+      <form method="post" action="/logout" class="inline-form"><button type="submit">Sign out</button></form>
+    </div>
+  </div>
+</header>
+<main class="page">
+<% } %>
