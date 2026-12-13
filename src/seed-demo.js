@@ -247,12 +247,12 @@ for (const s of ['Projector in boardroom not working', 'Need access to HR system
   count++;
 }
 
-// ---- Digital operations demo: managers, CAB, catalog requests, approvals, automation, ITIL records, assets, alerts
+// ---- Digital operations demo: managers, CAB, catalog requests, approvals, automation, ITIL records, alerts
 {
   const { seedCatalog, listItems, submitRequest } = await import('./catalog.js');
   const { decide, chainFor } = await import('./approvals.js');
   const { systemUser } = await import('./runbooks.js');
-  const { saveProblem, saveChange, submitChange, setChangeStatus, syncIntune, ingestAlert } = await import('./itsm.js');
+  const { saveProblem, saveChange, submitChange, setChangeStatus, ingestAlert } = await import('./itsm.js');
   const { triageTicket } = await import('./triage.js');
   const { wire } = await import('./wire.js');
   seedCatalog(); systemUser(); wire();
@@ -299,24 +299,13 @@ for (const s of ['Projector in boardroom not working', 'Need access to HR system
   const std = saveChange(null, { title: 'Add floor 3 printer to print server', change_type: 'Standard', risk: 'Low', planned_start: in3(1, 1) }, u(sarah));
   submitChange(std, u(sarah)); setChangeStatus(std, 'Scheduled', u(sarah));
 
-  const models = [['Lenovo', 'ThinkPad T14 Gen 4', 'Windows', '10.0.22631'], ['Dell', 'Latitude 7440', 'Windows', '10.0.22631'], ['Apple', 'MacBook Air M3', 'macOS', '14.5'], ['Apple', 'iPhone 15', 'iOS', '17.5'], ['Samsung', 'Galaxy S24', 'Android', '14']];
-  const devices = [];
-  [...requesters, demoUser.id].forEach((rid, i) => {
-    const email = one('SELECT email FROM users WHERE id = ?', rid).email;
-    for (const m of [models[i % 3], ...(i % 2 ? [models[3 + (i % 4 === 1 ? 0 : 1)]] : [])]) {
-      devices.push({ id: `demo-${rid}-${m[1]}`, deviceName: `${m[2] === 'Windows' ? 'LT' : m[2] === 'macOS' ? 'MB' : 'PH'}-${String(1000 + devices.length)}`, userPrincipalName: email,
-        manufacturer: m[0], model: m[1], operatingSystem: m[2], osVersion: m[3], serialNumber: `SN${100000 + devices.length * 37}`,
-        complianceState: devices.length % 9 === 4 ? 'noncompliant' : 'compliant', lastSyncDateTime: new Date(Date.now() - (devices.length % 7) * 3600000).toISOString() });
-    }
-  });
-  await syncIntune(null, devices);
   ingestAlert({ data: { essentials: { alertRule: 'ERP application response time > 5s', severity: 'Sev0', monitorCondition: 'Fired', monitoringService: 'Application Insights', alertTargetIDs: ['/erp-prod'] } } });
   ingestAlert({ data: { essentials: { alertRule: 'Backup job failed: FS01', severity: 'Sev3', monitorCondition: 'Fired', monitoringService: 'Log Analytics', alertTargetIDs: ['/fs01'] } } });
   ingestAlert({ data: { essentials: { alertRule: 'Backup job failed: FS01', severity: 'Sev3', monitorCondition: 'Resolved', monitoringService: 'Log Analytics', alertTargetIDs: ['/fs01'] } } });
   run('INSERT INTO report_schedules (name, recipients, frequency, weekday, hour, range_days, active, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
     'Weekly IT operations summary', 'it-leads@example.com', 'weekly', 0, 8, 7, 1, admin.id, now());
   await new Promise((r) => setTimeout(r, 500)); // let dry-run automation finish
-  console.log('Digital operations demo: catalog requests, approvals, automation runs, a problem, 3 changes, Intune devices and monitoring alerts.');
+  console.log('Digital operations demo: catalog requests, approvals, automation runs, a problem, 3 changes and monitoring alerts.');
 }
 
 console.log(`Demo data created: ${agents.length} agents, ${requesters.length + 1} requesters, ${kb.length} articles, ${count} tickets.`);

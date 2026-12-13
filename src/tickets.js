@@ -149,12 +149,12 @@ export function createTicket(input, { notify = true, autoAssign = true } = {}) {
   const id = tx(() => {
     const r = run(`INSERT INTO tickets (subject, description, status, priority, type, category_id, requester_id, assignee_id,
                     source, created_at, updated_at, response_due, resolution_due, email_message_id, team_id,
-                    catalog_item_id, form_data, approval_status, external_ref, asset_id)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                    catalog_item_id, form_data, approval_status, external_ref)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       subject, description, input.status || 'New', priority, type, categoryId, input.requesterId, assigneeId,
       source, at, at, due.response_due, due.resolution_due, input.emailMessageId || null, teamId,
       input.catalogItemId || null, input.formData ? JSON.stringify(input.formData) : null, input.approvalStatus || null,
-      input.externalRef || null, input.assetId || null);
+      input.externalRef || null);
     const tid = Number(r.lastInsertRowid);
     logActivity(tid, input.actorId ?? input.requesterId, 'created', `via ${source}`, at);
     if (assigneeId) {
@@ -240,7 +240,7 @@ export function addComment({ ticketId, authorId, body, isInternal = false, sourc
   return commentId;
 }
 
-const EDITABLE = ['status', 'priority', 'type', 'category_id', 'team_id', 'assignee_id', 'subject', 'problem_id', 'change_id', 'asset_id', 'major_incident', 'approval_status'];
+const EDITABLE = ['status', 'priority', 'type', 'category_id', 'team_id', 'assignee_id', 'subject', 'problem_id', 'change_id', 'major_incident', 'approval_status'];
 
 export function updateTicket(id, changes, actorId, { notify = true, at = now() } = {}) {
   const t0 = getTicket(id);
@@ -304,9 +304,6 @@ export function updateTicket(id, changes, actorId, { notify = true, at = now() }
         logActivity(id, actorId, 'problem', to ? `Linked to problem PRB-${to}` : 'Unlinked from problem', at);
       } else if (key === 'change_id') {
         logActivity(id, actorId, 'change', to ? `Linked to change CHG-${to}` : 'Unlinked from change', at);
-      } else if (key === 'asset_id') {
-        const name = to ? one('SELECT name FROM assets WHERE id = ?', to)?.name : 'None';
-        logActivity(id, actorId, 'asset', `Asset → ${name}`, at);
       } else if (key === 'major_incident') {
         logActivity(id, actorId, 'major', to ? 'Declared a major incident' : 'Major incident stood down', at);
       } else if (key === 'category_id') {

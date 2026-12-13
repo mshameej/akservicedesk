@@ -1,5 +1,5 @@
-// Agent console additions: problems, changes, assets, monitoring alerts, KPIs, approvals
-// and the ticket-side actions (automation, triage, problem/change/asset links, major incidents).
+// Agent console additions: problems, changes, monitoring alerts, KPIs, approvals
+// and the ticket-side actions (automation, triage, problem/change links, major incidents).
 import { Router } from 'express';
 import { one, all, run, getSetting, setSetting } from '../db.js';
 import { requireStaff } from '../auth.js';
@@ -10,15 +10,14 @@ import { RUNBOOKS, getRunbook, startRun, automationMode } from '../runbooks.js';
 import { triageTicket } from '../triage.js';
 import { digitalKpis, KPI_DEFS } from '../reports.js';
 import {
-  PROBLEM_STATUSES, CHANGE_STATUSES, CHANGE_TYPES, RISKS, ASSET_TYPES, ASSET_STATUSES,
+  PROBLEM_STATUSES, CHANGE_STATUSES, CHANGE_TYPES, RISKS,
   getProblem, listProblems, saveProblem, resolveLinkedIncidents, getChange, listChanges, saveChange, submitChange, setChangeStatus,
-  changeApprovals, overlappingChanges, cabMembers, getAsset, listAssets, saveAsset, syncIntune, itsmActivity, itsmLog, recentAlerts,
+  changeApprovals, overlappingChanges, cabMembers, itsmActivity, itsmLog, recentAlerts,
   problemNumber, changeNumber,
 } from '../itsm.js';
-import { graphEnabled } from '../graph.js';
 
 const r = Router();
-r.use(['/agent/problems', '/agent/changes', '/agent/assets', '/agent/alerts', '/agent/kpis', '/agent/runs'], requireStaff);
+r.use(['/agent/problems', '/agent/changes', '/agent/alerts', '/agent/kpis', '/agent/runs'], requireStaff);
 
 const agents = () => all("SELECT id, name FROM users WHERE role IN ('agent','admin') AND active = 1 ORDER BY name");
 const categories = () => all('SELECT id, name FROM categories ORDER BY name');
@@ -141,41 +140,6 @@ r.post('/agent/changes/:id/action', (req, res) => {
   } catch (e) { res.redirect(`/agent/changes/${id}?flash=${encodeURIComponent(e.message)}`); }
 });
 
-// ------------------------------------------------------------------ assets
-r.get('/agent/assets', (req, res) => {
-  const f = { q: String(req.query.q || ''), type: req.query.type || '', status: req.query.status || '' };
-  const counts = one(`SELECT COUNT(*) n, SUM(source = 'intune') intune, SUM(compliance = 'noncompliant') noncompliant,
-    SUM(user_id IS NULL AND status = 'In use') unassigned, SUM(warranty_end IS NOT NULL AND warranty_end < date('now','+60 days') AND status != 'Retired') warranty FROM assets`);
-  res.render('agent/assets', { title: 'Assets', rows: listAssets(f), f, counts, ASSET_TYPES, ASSET_STATUSES, graphEnabled, lastSync: getSetting('intune.last_sync'), flash: req.query.flash || null });
-});
-const assetForm = (res, a, extra = {}) => res.render('agent/asset-edit', { title: a.id ? `Edit ${a.name}` : 'New asset', a, ASSET_TYPES, ASSET_STATUSES, error: null, ...extra });
-r.get('/agent/assets/new', (req, res) => assetForm(res, { asset_type: 'Laptop', status: 'In stock' }));
-r.post('/agent/assets', (req, res) => {
-  try { res.redirect(`/agent/assets/${saveAsset(null, req.body, req.user)}`); } catch (e) { assetForm(res.status(400), req.body, { error: e.message }); }
-});
-r.post('/agent/assets/sync', async (req, res) => {
-  try {
-    const s = await syncIntune(req.user);
-    setSetting('intune.last_sync', new Date().toISOString());
-    res.redirect(`/agent/assets?flash=${encodeURIComponent(`Intune sync: ${s.created} new, ${s.updated} updated`)}`);
-  } catch (e) { res.redirect(`/agent/assets?flash=${encodeURIComponent(`Intune sync failed: ${e.message}`)}`); }
-});
-r.get('/agent/assets/:id', (req, res) => {
-  const a = getAsset(Number(req.params.id));
-  if (!a) return notFound(res, 'Asset');
-  const tickets = all('SELECT id FROM tickets WHERE asset_id = ? ORDER BY created_at DESC LIMIT 20', a.id).map((t) => getTicket(t.id));
-  res.render('agent/asset', { title: a.name, a, tickets, activity: itsmActivity('asset', a.id) });
-});
-r.get('/agent/assets/:id/edit', (req, res) => {
-  const a = getAsset(Number(req.params.id));
-  if (!a) return notFound(res, 'Asset');
-  assetForm(res, a);
-});
-r.post('/agent/assets/:id', (req, res) => {
-  const id = Number(req.params.id);
-  try { saveAsset(id, req.body, req.user); res.redirect(`/agent/assets/${id}`); } catch (e) { assetForm(res.status(400), { ...req.body, id }, { error: e.message }); }
-});
-
 // ------------------------------------------------------------------ alerts, KPIs, automation runs
 r.get('/agent/alerts', (req, res) => {
   const rows = recentAlerts().map((a) => ({ ...a, number: a.ticket_id ? ticketNumber(a.ticket_id) : null }));
@@ -242,7 +206,7 @@ r.post('/agent/tickets/:id/triage/accept', requireStaff, (req, res) => {
 r.post('/agent/tickets/:id/links', requireStaff, (req, res) => {
   const id = Number(req.params.id);
   const changes = {};
-  for (const k of ['problem_id', 'change_id', 'asset_id']) if (k in req.body) changes[k] = req.body[k] || null;
+  for (const k of ['problem_id', 'change_id']) if (k in req.body) changes[k] = req.body[k] || null;
   if ('major_incident' in req.body) changes.major_incident = req.body.major_incident === '1' ? 1 : 0;
   updateTicket(id, changes, req.user.id, { notify: false });
   if ('major_incident' in changes) audit(req.user, changes.major_incident ? 'incident.major_declared' : 'incident.major_cleared', ticketNumber(id), null, req);

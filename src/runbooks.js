@@ -135,11 +135,15 @@ export const RUNBOOKS = [
     permissions: ['DeviceManagementManagedDevices.PrivilegedOperations.All', 'DeviceManagementManagedDevices.Read.All'],
     async run(ctx) {
       const email = targetEmail(ctx);
-      const devices = all("SELECT intune_id, name FROM assets WHERE intune_id IS NOT NULL AND user_id = (SELECT id FROM users WHERE email = ?)", email);
-      if (!devices.length) throw new Error(`No Intune devices are recorded for ${email} (run the Intune sync first)`);
+      if (ctx.dry && !G.graphEnabled) {
+        ctx.log(`Would ask every Intune device of ${email} to check in`);
+        return 'Sync requested for your devices. Keep them on and connected for the next 15 minutes.';
+      }
+      const devices = await G.userManagedDevices(email);
+      if (!devices.length) throw new Error(`Intune has no managed devices for ${email}`);
       for (const d of devices) {
-        ctx.log(`${ctx.dry ? 'Would sync' : 'Sync requested for'} ${d.name}`);
-        if (!ctx.dry) await G.syncDevice(d.intune_id);
+        ctx.log(`${ctx.dry ? 'Would sync' : 'Sync requested for'} ${d.deviceName} (${d.operatingSystem})`);
+        if (!ctx.dry) await G.syncDevice(d.id);
       }
       return `Sync requested for ${devices.length} device(s). Keep them on and connected for the next 15 minutes.`;
     },

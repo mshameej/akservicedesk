@@ -2,7 +2,7 @@
 
 ![Live dashboard](docs/screenshots/dashboard.png)
 
-**Nexus** is a self-hosted service desk for receiving, acknowledging and resolving end-user requests through a **web portal**, **email**, **Microsoft Teams**, **WhatsApp**, an installable **mobile app** and an **AI chatbot**, with a service catalog and approvals, automation runbooks for Microsoft 365, AI triage, problem and change management, an asset register synced from Intune, monitoring alerts, SLA tracking, dashboards, KPIs and scheduled reports.
+**Nexus** is a self-hosted service desk for receiving, acknowledging and resolving end-user requests through a **web portal**, **email**, **Microsoft Teams**, **WhatsApp**, an installable **mobile app** and an **AI chatbot**, with a service catalog and approvals, automation runbooks for Microsoft 365, AI triage, problem and change management, monitoring alerts, SLA tracking, dashboards, KPIs and scheduled reports.
 
 Built with Node.js 22, Express and SQLite (built into Node), so there is no separate database server to run.
 
@@ -55,7 +55,7 @@ Built with Node.js 22, Express and SQLite (built into Node), so there is no sepa
 - **Automation runbooks** through Microsoft Graph: password reset (one-time reveal on the portal), MFA reset, group access / software, M365 licence, Intune device sync, new starter, leaver. Dry-run until an admin switches to live; privileged runs started by an agent need a second admin
 - **AI triage** of every new ticket: category, priority, team, sentiment, likely duplicates and clusters (Claude, or rules without a key)
 - **Teams bot** and **WhatsApp** channel using the same virtual agent; **PWA** with push notifications
-- **Problems** (known errors, resolve linked incidents together), **changes** with a CAB and a change calendar, **assets** with Intune sync, **monitoring alerts** that open incidents and **major incidents** announced on the portal and in chat
+- **Problems** (known errors, resolve linked incidents together), **changes** with a CAB and a change calendar, **monitoring alerts** that open incidents and **major incidents** announced on the portal and in chat
 - **KPI page** for the programme targets, **scheduled report emails**, **audit log** with CSV export, and a **ServiceDesk Plus history loader**
 
 **Administration**: users and roles (requester / agent / admin), teams and regions, business-hours calendars and holidays, categories and routing, SLA targets, canned responses, and an email log with an inbound-email simulator.
@@ -67,10 +67,10 @@ Built with Node.js 22, Express and SQLite (built into Node), so there is no sepa
 | ![Sign-in](docs/screenshots/login.png) | ![Help Centre](docs/screenshots/portal.png) |
 | **Service catalog** | **Approval** |
 | ![Catalog](docs/screenshots/ops-portal-catalog.png) | ![Approval](docs/screenshots/ops-approval.png) |
-| **Digital operations KPIs** | **Assets (Intune)** |
-| ![KPIs](docs/screenshots/ops-kpis.png) | ![Assets](docs/screenshots/ops-assets.png) |
-| **Changes & CAB** | **Integrations** |
-| ![Changes](docs/screenshots/ops-changes.png) | ![Integrations](docs/screenshots/ops-integrations.png) |
+| **Digital operations KPIs** | **Changes & CAB** |
+| ![KPIs](docs/screenshots/ops-kpis.png) | ![Changes](docs/screenshots/ops-changes.png) |
+| **Integrations** | **Catalog administration** |
+| ![Integrations](docs/screenshots/ops-integrations.png) | ![Catalog administration](docs/screenshots/ops-admin-catalog.png) |
 | **Teams & regions** | **Business hours** |
 | ![Teams](docs/screenshots/teams.png) | ![Business hours](docs/screenshots/hours.png) |
 
@@ -184,7 +184,7 @@ All of these work out of the box in a safe mode and switch on as you add credent
 | Group access / software runbook | `GroupMember.ReadWrite.All`, `Group.Read.All` |
 | Licence runbook | `LicenseAssignment.ReadWrite.All`, `Organization.Read.All` |
 | New starter / leaver | `User.ReadWrite.All`, `User.EnableDisableAccount.All` (and the above) |
-| Intune assets and device sync | `DeviceManagementManagedDevices.Read.All`, `DeviceManagementManagedDevices.PrivilegedOperations.All` |
+| Intune device sync runbook | `DeviceManagementManagedDevices.Read.All`, `DeviceManagementManagedDevices.PrivilegedOperations.All` |
 
 Password changes by an app also need the app's service principal to hold the **User Administrator** (or Helpdesk Administrator) directory role. Use **Test connection and permissions** on the Integrations page to check.
 
@@ -250,7 +250,7 @@ src/
   approvals.js     approval chains (catalog, CAB, privileged automation)
   runbooks.js      automation runbooks, dry-run / live, one-time secrets
   triage.js        AI and rule-based triage, duplicates and clusters
-  itsm.js          problems, changes, assets + Intune sync, monitoring alerts
+  itsm.js          problems, changes (CAB), monitoring alerts
   teams.js         Teams bot (Bot Framework), Adaptive Cards, app package
   whatsapp.js      WhatsApp Cloud API channel
   push.js          web push for the installable app

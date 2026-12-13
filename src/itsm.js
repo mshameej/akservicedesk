@@ -1,20 +1,17 @@
 // ITIL modules beyond incidents and requests: problem management, change management (with CAB
-// approval), IT assets (manual + Intune sync) and monitoring alerts that open incidents.
+// approval) and monitoring alerts that open incidents.
 import { one, all, run, now, tx } from './db.js';
 import { config } from './config.js';
 import { audit } from './audit.js';
 import { emit } from './events.js';
 import { createChain, cancelChain, chainFor, changeNumber, problemNumber } from './approvals.js';
 import { createTicket, addComment, updateTicket, getTicket, findOrCreateRequester, logActivity } from './tickets.js';
-import { graphEnabled, listManagedDevices } from './graph.js';
 
 export { changeNumber, problemNumber };
 export const PROBLEM_STATUSES = ['Open', 'Investigating', 'Known Error', 'Resolved', 'Closed'];
 export const CHANGE_STATUSES = ['Draft', 'Awaiting CAB', 'Approved', 'Rejected', 'Scheduled', 'In Progress', 'Implemented', 'Failed', 'Cancelled', 'Closed'];
 export const CHANGE_TYPES = ['Standard', 'Normal', 'Emergency'];
 export const RISKS = ['Low', 'Medium', 'High'];
-export const ASSET_TYPES = ['Laptop', 'Desktop', 'Mobile', 'Tablet', 'Monitor', 'Printer', 'Server', 'Network', 'Other'];
-export const ASSET_STATUSES = ['In use', 'In stock', 'In repair', 'Retired', 'Lost'];
 
 export const itsmLog = (kind, id, actorId, action, detail = null) => run(
   'INSERT INTO itsm_activity (kind, record_id, actor_id, action, detail, created_at) VALUES (?,?,?,?,?,?)', kind, id, actorId, action, detail, now());
@@ -152,71 +149,6 @@ export function overlappingChanges(change) {
   if (!change.planned_start || !change.planned_end) return [];
   return all(`SELECT id, title, planned_start, planned_end, status FROM changes WHERE id != ? AND status IN ('Approved','Scheduled','In Progress','Awaiting CAB')
     AND planned_start < ? AND planned_end > ?`, change.id, change.planned_end, change.planned_start).map((c) => ({ ...c, number: changeNumber(c.id) }));
-}
-
-// ------------------------------------------------------------------ assets
-export const getAsset = (id) => one(`SELECT a.*, u.name user_name, u.email user_email FROM assets a LEFT JOIN users u ON u.id = a.user_id WHERE a.id = ?`, id);
-export function listAssets({ q = '', type = '', status = '', userId = null } = {}) {
-  const where = []; const p = [];
-  if (q) { where.push('(a.name LIKE ? OR a.asset_tag LIKE ? OR a.serial LIKE ? OR a.model LIKE ? OR u.name LIKE ? OR u.email LIKE ?)'); for (let i = 0; i < 6; i++) p.push(`%${q}%`); }
-  if (type) { where.push('a.asset_type = ?'); p.push(type); }
-  if (status) { where.push('a.status = ?'); p.push(status); }
-  if (userId) { where.push('a.user_id = ?'); p.push(userId); }
-  return all(`SELECT a.*, u.name user_name, u.email user_email FROM assets a LEFT JOIN users u ON u.id = a.user_id
-    ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY a.status != 'In use', a.name LIMIT 500`, ...p);
-}
-
-export function saveAsset(id, body, actor) {
-  const name = clean(body.name, 120);
-  if (!name) throw new Error('Give the asset a name.');
-  let userId = body.user_id ? Number(body.user_id) : null;
-  if (!userId && body.user_email) userId = one('SELECT id FROM users WHERE email = ?', clean(body.user_email, 200).toLowerCase())?.id || null;
-  const vals = [name, clean(body.asset_tag, 60) || null, ASSET_TYPES.includes(body.asset_type) ? body.asset_type : 'Other',
-    ASSET_STATUSES.includes(body.status) ? body.status : 'In use', clean(body.manufacturer, 80) || null, clean(body.model, 120) || null,
-    clean(body.serial, 80) || null, clean(body.os, 60) || null, clean(body.os_version, 60) || null, userId, clean(body.location, 100) || null,
-    /^\d{4}-\d{2}-\d{2}$/.test(body.purchase_date || '') ? body.purchase_date : null, /^\d{4}-\d{2}-\d{2}$/.test(body.warranty_end || '') ? body.warranty_end : null,
-    clean(body.notes, 2000) || null];
-  const at = now();
-  if (id) {
-    const before = getAsset(id);
-    run(`UPDATE assets SET name=?, asset_tag=?, asset_type=?, status=?, manufacturer=?, model=?, serial=?, os=?, os_version=?, user_id=?, location=?,
-         purchase_date=?, warranty_end=?, notes=?, updated_at=? WHERE id=?`, ...vals, at, id);
-    if (before.user_id !== userId) itsmLog('asset', id, actor.id, 'assigned', userId ? `Assigned to ${one('SELECT name FROM users WHERE id = ?', userId)?.name}` : 'Unassigned');
-    if (before.status !== vals[3]) itsmLog('asset', id, actor.id, 'status', `${before.status} → ${vals[3]}`);
-    return id;
-  }
-  const newId = Number(run(`INSERT INTO assets (name, asset_tag, asset_type, status, manufacturer, model, serial, os, os_version, user_id, location,
-    purchase_date, warranty_end, notes, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'manual',?,?)`, ...vals, at, at).lastInsertRowid);
-  itsmLog('asset', newId, actor.id, 'created');
-  return newId;
-}
-
-const deviceType = (os = '') => (/ios|android|ipados/i.test(os) ? (/ipad/i.test(os) ? 'Tablet' : 'Mobile') : /windows|macos|mac os|linux/i.test(os) ? 'Laptop' : 'Other');
-
-/** Upserts Intune managed devices into the asset register. Returns {created, updated, total}. */
-export async function syncIntune(actor = null, devices = null) {
-  if (!devices && !graphEnabled) throw new Error('Microsoft Graph is not configured.');
-  const list = devices || await listManagedDevices();
-  let created = 0; let updated = 0;
-  const at = now();
-  tx(() => {
-    for (const d of list) {
-      const userId = d.userPrincipalName ? one('SELECT id FROM users WHERE email = ?', String(d.userPrincipalName).toLowerCase())?.id || null : null;
-      const existing = one('SELECT id FROM assets WHERE intune_id = ?', d.id);
-      const vals = [d.deviceName || d.id, d.manufacturer || null, d.model || null, d.serialNumber || null, d.operatingSystem || null,
-        d.osVersion || null, d.complianceState || null, userId, d.lastSyncDateTime || null];
-      if (existing) {
-        run(`UPDATE assets SET name=?, manufacturer=?, model=?, serial=?, os=?, os_version=?, compliance=?, user_id=COALESCE(?, user_id), last_seen=?, updated_at=? WHERE id=?`, ...vals, at, existing.id);
-        updated++;
-      } else {
-        run(`INSERT INTO assets (name, manufacturer, model, serial, os, os_version, compliance, user_id, last_seen, asset_type, status, source, intune_id, created_at, updated_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,'In use','intune',?,?,?)`, ...vals, deviceType(d.operatingSystem), d.id, at, at);
-        created++;
-      }
-    }
-  });
-  audit(actor || 'system', 'assets.intune_sync', null, `${created} created, ${updated} updated`);
-  return { created, updated, total: list.length };
 }
 
 // ------------------------------------------------------------------ monitoring alerts

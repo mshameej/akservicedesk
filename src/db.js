@@ -310,7 +310,7 @@ CREATE TABLE IF NOT EXISTS changes (
 );
 CREATE TABLE IF NOT EXISTS itsm_activity (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  kind TEXT NOT NULL CHECK (kind IN ('problem','change','asset')),
+  kind TEXT NOT NULL CHECK (kind IN ('problem','change')),
   record_id INTEGER NOT NULL,
   actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   action TEXT NOT NULL,
@@ -318,30 +318,6 @@ CREATE TABLE IF NOT EXISTS itsm_activity (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_itsm_activity ON itsm_activity(kind, record_id);
-CREATE TABLE IF NOT EXISTS assets (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  asset_tag TEXT,
-  asset_type TEXT NOT NULL DEFAULT 'Laptop',
-  status TEXT NOT NULL DEFAULT 'In use' CHECK (status IN ('In use','In stock','In repair','Retired','Lost')),
-  manufacturer TEXT,
-  model TEXT,
-  serial TEXT,
-  os TEXT,
-  os_version TEXT,
-  compliance TEXT,
-  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  location TEXT,
-  purchase_date TEXT,
-  warranty_end TEXT,
-  notes TEXT,
-  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','intune','import')),
-  intune_id TEXT UNIQUE,
-  last_seen TEXT,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_assets_user ON assets(user_id);
 CREATE TABLE IF NOT EXISTS alerts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   source TEXT NOT NULL,
@@ -401,7 +377,6 @@ addColumn('tickets', 'form_data', 'TEXT');
 addColumn('tickets', 'approval_status', 'TEXT');
 addColumn('tickets', 'problem_id', 'INTEGER REFERENCES problems(id) ON DELETE SET NULL');
 addColumn('tickets', 'change_id', 'INTEGER REFERENCES changes(id) ON DELETE SET NULL');
-addColumn('tickets', 'asset_id', 'INTEGER REFERENCES assets(id) ON DELETE SET NULL');
 addColumn('tickets', 'triage', 'TEXT');
 addColumn('tickets', 'triage_accepted', 'INTEGER');
 addColumn('tickets', 'sentiment', 'TEXT');

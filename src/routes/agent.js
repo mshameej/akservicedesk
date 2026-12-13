@@ -10,7 +10,7 @@ import {
 } from '../tickets.js';
 import { RUNBOOKS, runsForTicket, automationMode } from '../runbooks.js';
 import { chainFor } from '../approvals.js';
-import { listAssets, listProblems, listChanges, getProblem } from '../itsm.js';
+import { listProblems, listChanges, getProblem } from '../itsm.js';
 import { fullReport, dashboardData, parseRange, ticketsCsv, toCsv } from '../reports.js';
 import { draftReply, aiEnabled } from '../chatbot.js';
 import { scheduleForTeam, describeSchedule, isOpen } from '../businessHours.js';
@@ -105,7 +105,7 @@ r.get('/agent/tickets/:id', (req, res) => {
     hours: { text: describeSchedule(sched), open: isOpen(sched) },
     triage: t.triage ? JSON.parse(t.triage) : null, formData: formRows(t),
     approvals: chainFor('ticket', t.id), runs: runsForTicket(t.id), RUNBOOKS, automationMode: automationMode(),
-    devices: listAssets({ userId: t.requester_id }), problem, problems: listProblems('open'), changes: listChanges({ status: 'open' }),
+    problem, problems: listProblems('open'), changes: listChanges({ status: 'open' }),
     flash: req.query.flash || null, isAdmin: req.user.role === 'admin',
   });
 });

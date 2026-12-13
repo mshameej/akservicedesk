@@ -95,8 +95,6 @@
         <% if (problem) { %><div class="hint"><a href="/agent/problems/<%= problem.id %>">Open <%= problem.number %></a> · <%= problem.status %></div><% } else { %><div class="hint"><a href="/agent/problems/new?from_ticket=<%= t.id %>">Raise a problem from this ticket</a></div><% } %></div>
       <div class="field"><label>Change</label><select name="change_id"><option value="">—</option><% for (const c of changes) { %><option value="<%= c.id %>" <%= t.change_id === c.id ? 'selected' : '' %>><%= c.number %> <%= c.title %></option><% } %></select>
         <% if (t.change_id) { %><div class="hint"><a href="/agent/changes/<%= t.change_id %>">Open the change</a></div><% } %></div>
-      <div class="field"><label>Device</label><select name="asset_id"><option value="">—</option><% for (const d of devices) { %><option value="<%= d.id %>" <%= t.asset_id === d.id ? 'selected' : '' %>><%= d.name %><%= d.compliance ? ' · ' + d.compliance : '' %></option><% } %></select>
-        <% if (!devices.length) { %><div class="hint">No devices are registered to the requester.</div><% } %></div>
       <label class="check" style="margin-bottom:12px"><input type="hidden" name="major_incident" value="0"><input type="checkbox" name="major_incident" value="1" <%= t.major_incident ? 'checked' : '' %>> Major incident</label>
       <button class="btn btn-block" type="submit">Save links</button>
     </form>

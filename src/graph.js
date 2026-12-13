@@ -140,6 +140,7 @@ export const createUser = (u) => graph('/users', { method: 'POST', body: u });
 
 // ------------------------------------------------------------------ Intune
 export const listManagedDevices = () => graphAll('/deviceManagement/managedDevices?$select=id,deviceName,manufacturer,model,serialNumber,operatingSystem,osVersion,complianceState,userPrincipalName,lastSyncDateTime,enrolledDateTime,managedDeviceOwnerType');
+export const userManagedDevices = (upn) => graphAll(`/users/${enc(upn)}/managedDevices?$select=id,deviceName,operatingSystem`);
 export const syncDevice = (deviceId) => graph(`/deviceManagement/managedDevices/${enc(deviceId)}/syncDevice`, { method: 'POST' });
 
 // ------------------------------------------------------------------ mail (Exchange Online)

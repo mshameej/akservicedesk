@@ -54,7 +54,7 @@ export const config = {
   },
 
   // Microsoft Graph, app-only (client credentials). Used for the service desk mailbox, automation
-  // runbooks and the Intune device sync. Defaults to the Entra sign-in app registration.
+  // runbooks (including Intune device actions). Defaults to the Entra sign-in app registration.
   graph: {
     tenantId: env.GRAPH_TENANT_ID || env.ENTRA_TENANT_ID || '',
     clientId: env.GRAPH_CLIENT_ID || env.ENTRA_CLIENT_ID || '',
@@ -63,7 +63,6 @@ export const config = {
     url: (env.ENTRA_GRAPH_URL || 'https://graph.microsoft.com').replace(/\/$/, ''),
     mailbox: env.GRAPH_MAILBOX || '',                 // e.g. servicedesk@company.com
     mailPollSeconds: Number(env.GRAPH_MAIL_POLL_SECONDS || 60),
-    intuneSyncHours: Number(env.INTUNE_SYNC_HOURS || 6),
   },
   // MAIL_TRANSPORT=graph sends and receives through Exchange Online (Microsoft Graph) instead of SMTP/IMAP.
   mailTransport: env.MAIL_TRANSPORT || (env.GRAPH_MAILBOX ? 'graph' : 'smtp'),

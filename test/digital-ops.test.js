@@ -21,7 +21,7 @@ const { execute, startRun, revealSecret, pickFromMap, systemUser } = await impor
 const { ruleTriage, triageTicket, similarity } = await import('../src/triage.js');
 const { verifySignature, userByPhone, digits } = await import('../src/whatsapp.js');
 const { verifyConnectorToken, teamsPackage } = await import('../src/teams.js');
-const { normaliseAlert, ingestAlert, saveChange, submitChange, getChange, syncIntune, listAssets } = await import('../src/itsm.js');
+const { normaliseAlert, ingestAlert, saveChange, submitChange, getChange } = await import('../src/itsm.js');
 const { png, zip } = await import('../src/pack.js');
 const { isDue } = await import('../src/reportJobs.js');
 const { displayTimezone, zonedParts } = await import('../src/businessHours.js');
@@ -195,17 +195,6 @@ test('changes: high-risk normal change needs every CAB member', async () => {
   assert.equal(getChange(id).status, 'Approved');
   const std = saveChange(null, { title: 'Add printer', change_type: 'Standard', risk: 'Low' }, actor);
   assert.equal(submitChange(std, actor), 'approved');
-});
-
-test('Intune sync upserts devices and links owners', async () => {
-  const dev = { id: 'dev-1', deviceName: 'LT-ELI', userPrincipalName: 'eli@example.com', operatingSystem: 'Windows', osVersion: '11', complianceState: 'compliant', serialNumber: 'S1', model: 'X1', manufacturer: 'Lenovo', lastSyncDateTime: new Date().toISOString() };
-  const a = await syncIntune(null, [dev]);
-  assert.equal(a.created, 1);
-  const b = await syncIntune(null, [{ ...dev, complianceState: 'noncompliant' }]);
-  assert.equal(b.updated, 1);
-  const rows = listAssets({ userId: employee });
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].compliance, 'noncompliant');
 });
 
 test('scheduled reports are due once at the configured local hour', () => {

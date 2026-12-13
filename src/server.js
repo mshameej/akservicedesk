@@ -4,9 +4,7 @@ import { startImapPolling, startGraphMailPolling } from './inbound.js';
 import { checkSlaBreaches } from './wire.js';
 import { runDueReports } from './reportJobs.js';
 import { clearExpiredSecrets } from './runbooks.js';
-import { syncIntune } from './itsm.js';
 import { graphEnabled } from './graph.js';
-import { setSetting } from './db.js';
 import { teamsEnabled } from './teams.js';
 import { whatsappEnabled } from './whatsapp.js';
 import { autoCloseResolved } from './tickets.js';
@@ -27,9 +25,6 @@ const every = (mins, fn, label) => setInterval(async () => {
 every(5, checkSlaBreaches, 'SLA breach alerts');
 every(10, runDueReports, 'scheduled reports');
 every(60, clearExpiredSecrets, 'expired one-time values cleared');
-if (graphEnabled && config.graph.intuneSyncHours > 0) {
-  every(config.graph.intuneSyncHours * 60, async () => { const r = await syncIntune(); setSetting('intune.last_sync', new Date().toISOString()); return r; }, 'Intune sync');
-}
 
 app.listen(config.port, () => {
   console.log(`${config.deskName} running at ${config.baseUrl}`);
